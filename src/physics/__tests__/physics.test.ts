@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SIM_CONFIG, TASK_METADATA } from '../../types/sim';
 import type { RobotFrame, RobotTaskId, SimConfig, TerrainId } from '../../types/sim';
-import { createRobotEnvironment, createTerrain, mulberry32 } from '../index';
+import { PHASE_FREQUENCY, createRobotEnvironment, createTerrain, mulberry32 } from '../index';
 import type { RobotEnvironment } from '../index';
 
-const TASKS: RobotTaskId[] = ['biped', 'quadruped', 'carrier'];
+const TASKS: RobotTaskId[] = ['biped', 'quadruped', 'carrier', 'hopper'];
 const TERRAINS: TerrainId[] = ['flat', 'hills', 'hurdles', 'stairs', 'curriculum'];
 
 function cfg(patch: Partial<SimConfig>): SimConfig {
@@ -263,5 +263,71 @@ describe('carrier cargo crate', () => {
     }
     // The cradle lurches forward under the crate, so the crate shifts backwards relative to it.
     expect(after).toBeLessThan(before - 0.02);
+  });
+});
+
+describe('hopper (Pogo Hopper)', () => {
+  it('builds one spring leg with an 11-sensor / 2-motor interface', () => {
+    const env = createRobotEnvironment(cfg({ task: 'hopper' }));
+    const sensors = env.reset();
+    expect(sensors).toHaveLength(11);
+    expect(TASK_METADATA.hopper.inputLabels).toHaveLength(11);
+    const { frame } = env.step(zeros('hopper'));
+    expect(frame.joints.map((j) => j.id)).toEqual(['Hip', 'Knee']);
+    expect(frame.bodies.map((b) => b.role)).toEqual(['torso', 'thigh', 'calf', 'foot']);
+    const torso = frame.bodies[0];
+    expect(torso.halfW).toBeCloseTo(0.16);
+    expect(torso.halfH).toBeCloseTo(0.16);
+  });
+
+  it('reports foot contact and the gait phase oscillator in its last two sensors', () => {
+    const env = createRobotEnvironment(cfg({ task: 'hopper' }));
+    env.reset();
+    let sensors = env.getSensors();
+    const phases: number[] = [];
+    for (let i = 0; i < 60; i += 1) {
+      const { frame } = env.step(zeros('hopper'));
+      sensors = env.getSensors();
+      phases.push(sensors[10]);
+      expect(sensors[10]).toBeCloseTo(Math.sin(2 * Math.PI * PHASE_FREQUENCY * frame.time), 6);
+    }
+    expect(sensors[9]).toBe(1); // standing on its foot
+    expect(Math.max(...phases)).toBeGreaterThan(0.9);
+    expect(Math.min(...phases)).toBeLessThan(-0.9);
+
+    // A hard upward shove launches it: the foot leaves the ground.
+    env.applyPoke(0, 60);
+    let airborne = false;
+    for (let i = 0; i < 20 && !airborne; i += 1) {
+      env.step(zeros('hopper'));
+      airborne = env.getSensors()[9] === 0;
+    }
+    expect(airborne).toBe(true);
+  });
+
+  it('penalises an early fall in proportion to the episode time it forfeits', () => {
+    const fallReward = (pokeAfterSteps: number): number => {
+      const env = createRobotEnvironment(cfg({ task: 'hopper', episodeSeconds: 10 }));
+      env.reset();
+      for (let i = 0; i < pokeAfterSteps; i += 1) env.step(zeros('hopper'));
+      env.applyPoke(-45, 0);
+      let result = env.step(zeros('hopper'));
+      for (let i = 0; i < 600 && !result.done; i += 1) result = env.step(zeros('hopper'));
+      expect(result.frame.alive).toBe(false);
+      return result.reward;
+    };
+    const early = fallReward(10);
+    const late = fallReward(420);
+    expect(early).toBeLessThan(-12);
+    expect(late).toBeGreaterThan(early + 8);
+
+    // Other robots keep the flat fall penalty.
+    const biped = createRobotEnvironment(cfg({ task: 'biped', episodeSeconds: 10 }));
+    biped.reset();
+    biped.applyPoke(40, 0);
+    let result = biped.step(zeros('biped'));
+    for (let i = 0; i < 600 && !result.done; i += 1) result = biped.step(zeros('biped'));
+    expect(result.frame.alive).toBe(false);
+    expect(result.reward).toBeGreaterThan(-3);
   });
 });

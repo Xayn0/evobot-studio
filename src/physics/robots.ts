@@ -57,6 +57,8 @@ interface JointSpec {
   maxTorque: number;
   kp: number;
   kd: number;
+  /** Fraction of the joint's range one unit of policy action can command (default 1). */
+  motorScale?: number;
 }
 
 interface LegSpec {
@@ -79,15 +81,29 @@ interface Blueprint {
   torso: LinkSpec & { friction: number; fixtures: Fixture[] };
   legs: LegSpec[];
   cargo?: CargoSpec;
+  /**
+   * Extra fall penalty per second of episode time forfeited. Passively unstable bodies need it,
+   * otherwise "lunge forward and topple" out-scores learning to balance.
+   */
+  fallPenaltyPerSecondLeft?: number;
 }
 
-const joint = (rest: number, min: number, max: number, maxTorque: number, kp: number, kd: number): JointSpec => ({
+const joint = (
+  rest: number,
+  min: number,
+  max: number,
+  maxTorque: number,
+  kp: number,
+  kd: number,
+  motorScale?: number,
+): JointSpec => ({
   rest,
   min,
   max,
   maxTorque,
   kp,
   kd,
+  motorScale,
 });
 
 function bipedBlueprint(): Blueprint {
@@ -176,8 +192,35 @@ function carrierBlueprint(): Blueprint {
   };
 }
 
+function hopperBlueprint(): Blueprint {
+  const thigh = { halfW: 0.05, halfH: 0.22, mass: 1.1 };
+  const calf = { halfW: 0.045, halfH: 0.22, mass: 0.8 };
+  // Long ski-like sole, set back under the hips: knee flexion swings the hips (and COM) backwards,
+  // so the support polygon extends further behind the ankle than in front of it.
+  const foot = { cx: -0.08, cy: -calf.halfH - 0.015, halfW: 0.28, halfH: 0.022 };
+  // Hip + knee rest angles cancel so the sole lands flat (it is rigid to the calf); reduced motor
+  // authority keeps random early policies from instantly pitching the single-leg stance over.
+  return {
+    torso: { halfW: 0.16, halfH: 0.16, mass: 5, friction: 0.8, fixtures: [] },
+    legs: [
+      {
+        name: 'H',
+        hip: { x: 0, y: -0.1 },
+        thigh,
+        calf,
+        foot,
+        hipJoint: joint(0.2, -0.95, 1.05, 75, 200, 6, 0.6),
+        kneeJoint: joint(-0.2, -1.5, 0.05, 85, 220, 6, 0.8),
+      },
+    ],
+    fallPenaltyPerSecondLeft: 1.5,
+  };
+}
+
 function blueprintFor(task: RobotTaskId): Blueprint {
   switch (task) {
+    case 'hopper':
+      return hopperBlueprint();
     case 'quadruped':
       return quadrupedBlueprint();
     case 'carrier':
@@ -201,6 +244,7 @@ interface RobotHandles {
   nominalHeight: number;
   /** Cargo rest height above the torso centre (torso frame). */
   cargoRestY: number;
+  fallPenaltyPerSecondLeft: number;
 }
 
 function buildRobot(task: RobotTaskId, terrain: TerrainProfile, gravity: number): RobotHandles {
@@ -251,8 +295,10 @@ function buildRobot(task: RobotTaskId, terrain: TerrainProfile, gravity: number)
       fixtures: leg.foot ? [{ id: `${leg.name}-foot`, role: 'foot', ...leg.foot }] : [],
     });
     feet.push(calf);
-    pending.push({ def: { id: `${leg.name}-Hip`, bodyA: torso.index, bodyB: thigh.index, anchorX: hip.x, anchorY: hip.y, ...jointLimits(leg.hipJoint) } });
-    pending.push({ def: { id: `${leg.name}-Knee`, bodyA: thigh.index, bodyB: calf.index, anchorX: knee.x, anchorY: knee.y, ...jointLimits(leg.kneeJoint) } });
+    // Joint ids match TASK_METADATA.outputLabels; a single-leg robot needs no leg prefix.
+    const prefix = bp.legs.length > 1 ? `${leg.name}-` : '';
+    pending.push({ def: { id: `${prefix}Hip`, bodyA: torso.index, bodyB: thigh.index, anchorX: hip.x, anchorY: hip.y, ...jointLimits(leg.hipJoint) } });
+    pending.push({ def: { id: `${prefix}Knee`, bodyA: thigh.index, bodyB: calf.index, anchorX: knee.x, anchorY: knee.y, ...jointLimits(leg.kneeJoint) } });
   }
 
   let cargo: RigidBody | null = null;
@@ -297,6 +343,7 @@ function buildRobot(task: RobotTaskId, terrain: TerrainProfile, gravity: number)
     cargo,
     nominalHeight: Math.max(0.1, torso.y - terrain.getHeight(torso.x) - SPAWN_CLEARANCE),
     cargoRestY,
+    fallPenaltyPerSecondLeft: bp.fallPenaltyPerSecondLeft ?? 0,
   };
 }
 
@@ -307,8 +354,17 @@ function jointLimits(spec: JointSpec): {
   kp: number;
   kd: number;
   restAngle: number;
+  motorScale?: number;
 } {
-  return { minAngle: spec.min, maxAngle: spec.max, maxTorque: spec.maxTorque, kp: spec.kp, kd: spec.kd, restAngle: spec.rest };
+  return {
+    minAngle: spec.min,
+    maxAngle: spec.max,
+    maxTorque: spec.maxTorque,
+    kp: spec.kp,
+    kd: spec.kd,
+    restAngle: spec.rest,
+    motorScale: spec.motorScale,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -360,6 +416,9 @@ export function createRobotEnvironment(config: SimConfig, curriculumLevel = 0): 
     if (task === 'biped') {
       for (let i = 0; i < 4; i += 1) out.push(normAngle(i), normOmega(i));
       out.push(feet[0].groundContact ? 1 : 0, feet[1].groundContact ? 1 : 0, phase);
+    } else if (task === 'hopper') {
+      for (let i = 0; i < 2; i += 1) out.push(normAngle(i), normOmega(i));
+      out.push(feet[0].groundContact ? 1 : 0, phase);
     } else {
       for (let i = 0; i < 8; i += 1) out.push(normAngle(i));
       for (let i = 0; i < 8; i += 1) out.push(normOmega(i));
@@ -438,7 +497,7 @@ export function createRobotEnvironment(config: SimConfig, curriculumLevel = 0): 
       if (fell) {
         alive = false;
         done = true;
-        reward -= 2;
+        reward -= 2 + robot.fallPenaltyPerSecondLeft * Math.max(0, episodeSeconds - world.time);
       } else if (world.time >= episodeSeconds - 1e-9) {
         done = true;
       }

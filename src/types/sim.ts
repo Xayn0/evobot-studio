@@ -1,7 +1,7 @@
 /**
  * Supported articulated robotics locomotion and payload-carrying environments.
  */
-export type RobotTaskId = 'biped' | 'quadruped' | 'carrier';
+export type RobotTaskId = 'biped' | 'quadruped' | 'carrier' | 'hopper';
 
 /**
  * Available neuroevolution / reinforcement training algorithms.
@@ -304,6 +304,27 @@ export const TASK_METADATA: Record<RobotTaskId, TaskMetadata> = {
       'BR-Hip',
       'BR-Knee',
     ],
+  },
+  hopper: {
+    id: 'hopper',
+    name: 'Pogo Hopper',
+    tagline: '1-leg spring-footed parkour jumper learning rhythmic leaps & balance',
+    inputCount: 11,
+    outputCount: 2,
+    inputLabels: [
+      'Torso Y',
+      'Torso Angle',
+      'Torso Vx',
+      'Torso Vy',
+      'Torso ω',
+      'Hip θ',
+      'Hip ω',
+      'Knee θ',
+      'Knee ω',
+      'Foot Contact',
+      'Phase sin(t)',
+    ],
+    outputLabels: ['Hip', 'Knee'],
   },
 };
 
