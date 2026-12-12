@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SIM_CONFIG, TASK_METADATA } from '../../types/sim';
 import type { RobotFrame, RobotTaskId, SimConfig, TerrainId } from '../../types/sim';
-import { PHASE_FREQUENCY, createRobotEnvironment, createTerrain, mulberry32 } from '../index';
+import {
+  PHASE_FREQUENCY,
+  createRobotEnvironment,
+  createTerrain,
+  interpolateGhostFrames,
+  interpolateRobotFrame,
+  lerpAngle,
+  mulberry32,
+} from '../index';
 import type { RobotEnvironment } from '../index';
 
 const TASKS: RobotTaskId[] = ['biped', 'quadruped', 'carrier', 'hopper'];
-const TERRAINS: TerrainId[] = ['flat', 'hills', 'hurdles', 'stairs', 'curriculum'];
+const TERRAINS: TerrainId[] = ['flat', 'hills', 'hurdles', 'stairs', 'ramps', 'gaps', 'curriculum'];
 
 function cfg(patch: Partial<SimConfig>): SimConfig {
   return { ...DEFAULT_SIM_CONFIG, episodeSeconds: 120, ...patch };
@@ -53,9 +61,52 @@ describe('terrain', () => {
     expect(relief('hills')).toBeGreaterThan(0.1);
     expect(relief('hurdles')).toBeGreaterThan(0.05);
     expect(relief('stairs')).toBeGreaterThan(0.1);
+    expect(relief('ramps')).toBeGreaterThan(0.12);
+    expect(relief('gaps')).toBeGreaterThan(0.08);
     expect(relief('curriculum', 0)).toBe(0);
     expect(relief('curriculum', 0.5)).toBeGreaterThan(0);
     expect(relief('curriculum', 0.5)).toBeLessThan(relief('curriculum', 1));
+  });
+
+  it('gaps terrain includes recessed drops below 0 and stepped elevated ledges', () => {
+    const gaps = createTerrain('gaps', 42, 1);
+    const ys = gaps.samplePoints(3, 30, 0.02).map((p) => p.y);
+    expect(Math.min(...ys)).toBeLessThan(-0.08);
+    expect(Math.max(...ys)).toBeGreaterThan(0.03);
+  });
+});
+
+describe('frame interpolation', () => {
+  it('interpolates angles along the shortest arc across the ±π seam', () => {
+    const a = Math.PI - 0.1;
+    const b = -Math.PI + 0.1;
+    const mid = lerpAngle(a, b, 0.5);
+    expect(Math.abs(Math.abs(mid) - Math.PI)).toBeLessThan(1e-6);
+    expect(lerpAngle(0, 1, 0.25)).toBeCloseTo(0.25, 6);
+  });
+
+  it('interpolates body positions, angles, and joint anchors cleanly and guards reset jumps', () => {
+    const env = createRobotEnvironment(cfg({ task: 'biped' }));
+    env.reset();
+    const f0 = env.step(sinusoid('biped', 0, 0.8)).frame;
+    const f1 = env.step(sinusoid('biped', 1, 0.8)).frame;
+
+    const mid = interpolateRobotFrame(f0, f1, 0.5);
+    expect(mid).not.toBeNull();
+    expect(mid!.torsoX).toBeCloseTo((f0.torsoX + f1.torsoX) / 2, 6);
+    expect(mid!.torsoY).toBeCloseTo((f0.torsoY + f1.torsoY) / 2, 6);
+    expect(mid!.bodies[0].x).toBeCloseTo((f0.bodies[0].x + f1.bodies[0].x) / 2, 6);
+    expect(mid!.joints[0].anchorX).toBeCloseTo((f0.joints[0].anchorX + f1.joints[0].anchorX) / 2, 6);
+    expect(mid!.joints[0].anchorY).toBeCloseTo((f0.joints[0].anchorY + f1.joints[0].anchorY) / 2, 6);
+
+    // Reset discontinuity jump (> 2.5m) snaps directly to curr without ghost-stretching
+    const jumped = { ...f1, torsoX: f0.torsoX + 6 };
+    expect(interpolateRobotFrame(f0, jumped, 0.5)).toBe(jumped);
+
+    // Ghost slice interpolation
+    const ghosts = interpolateGhostFrames([f0], [f1], 0.5);
+    expect(ghosts).toHaveLength(1);
+    expect(ghosts[0].torsoX).toBeCloseTo((f0.torsoX + f1.torsoX) / 2, 6);
   });
 });
 

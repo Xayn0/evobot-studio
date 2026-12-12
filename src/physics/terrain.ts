@@ -20,6 +20,8 @@ export const SPAWN_FLAT_END = 2.5;
 const HILLS_RAMP_END = 4.5;
 const HURDLES_START = 3.0;
 const STAIRS_START = 3.0;
+const RAMPS_START = 3.0;
+const GAPS_START = 3.0;
 /** Procedural features are generated up to this distance (well beyond any episode). */
 const FEATURE_EXTENT = 400;
 /** Width of the smoothed bevel on each stair edge (keeps normals finite). */
@@ -147,6 +149,77 @@ function makeStairs(rand: () => number): HeightFn {
   };
 }
 
+interface SkiRamp {
+  start: number;
+  crestStart: number;
+  crestEnd: number;
+  end: number;
+  height: number;
+}
+
+/** Rolling ski ramps: smooth concave launch inclines with rounded crests and landing slopes. */
+function makeRamps(rand: () => number): HeightFn {
+  const ramps: SkiRamp[] = [];
+  let x = RAMPS_START + 0.35;
+  while (x < FEATURE_EXTENT) {
+    const upLen = lerp(1.35, 2.0, rand());
+    const crestLen = lerp(0.18, 0.34, rand());
+    const downLen = lerp(0.85, 1.35, rand());
+    const height = lerp(0.16, 0.28, rand());
+    const start = x;
+    const crestStart = start + upLen;
+    const crestEnd = crestStart + crestLen;
+    const end = crestEnd + downLen;
+    ramps.push({ start, crestStart, crestEnd, end, height });
+    x = end + lerp(1.0, 1.65, rand());
+  }
+  const starts = ramps.map((r) => r.start);
+  return (px) => {
+    if (px <= RAMPS_START || ramps.length === 0) return 0;
+    const i = upperBound(starts, px) - 1;
+    if (i < 0) return 0;
+    const r = ramps[i];
+    if (px >= r.end) return 0;
+    if (px <= r.crestStart) {
+      // Gently accelerating ski-jump launch curve
+      const t = (px - r.start) / (r.crestStart - r.start);
+      const ease = 0.35 * (t * t) + 0.65 * (t * t * (3 - 2 * t));
+      return r.height * ease;
+    }
+    if (px <= r.crestEnd) return r.height;
+    return r.height * (1 - smoothstep(r.crestEnd, r.end, px));
+  };
+}
+
+/** Stepped platform ledges separated by narrow bevelled drops. */
+function makeGaps(rand: () => number): HeightFn {
+  const edges: StairEdge[] = [];
+  let x = GAPS_START;
+  let platformLevel = 0;
+  while (x < FEATURE_EXTENT) {
+    const dropDepth = -lerp(0.11, 0.19, rand());
+    const gapWidth = lerp(0.26, 0.42, rand());
+    const nextLevel = lerp(0, 0.14, rand());
+    const ledgeLen = lerp(1.15, 1.85, rand());
+
+    // Drop into narrow gap
+    edges.push({ x, before: platformLevel, after: dropDepth });
+    x += gapWidth;
+    // Climb onto next stepped platform ledge
+    edges.push({ x, before: dropDepth, after: nextLevel });
+    platformLevel = nextLevel;
+    x += ledgeLen;
+  }
+  const xs = edges.map((e) => e.x - STAIR_BEVEL / 2);
+  return (px) => {
+    if (px <= GAPS_START - STAIR_BEVEL || edges.length === 0) return 0;
+    const i = upperBound(xs, px) - 1;
+    if (i < 0) return 0;
+    const e = edges[i];
+    return lerp(e.before, e.after, smoothstep(e.x - STAIR_BEVEL / 2, e.x + STAIR_BEVEL / 2, px));
+  };
+}
+
 /** Index of the first element strictly greater than `value` (sorted ascending input). */
 function upperBound(sorted: number[], value: number): number {
   let lo = 0;
@@ -179,6 +252,12 @@ export function createTerrain(id: TerrainId, seed: number, curriculumLevel = 0):
       break;
     case 'stairs':
       height = makeStairs(rand);
+      break;
+    case 'ramps':
+      height = makeRamps(rand);
+      break;
+    case 'gaps':
+      height = makeGaps(rand);
       break;
     case 'curriculum': {
       const hills = makeHills(rand);

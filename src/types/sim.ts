@@ -11,7 +11,7 @@ export type AlgorithmId = 'es' | 'ga-elitist' | 'hybrid-adaptive';
 /**
  * Procedural terrain difficulty profiles.
  */
-export type TerrainId = 'flat' | 'hills' | 'hurdles' | 'stairs' | 'curriculum';
+export type TerrainId = 'flat' | 'hills' | 'hurdles' | 'stairs' | 'ramps' | 'gaps' | 'curriculum';
 
 /**
  * Gravity preset used to tune planetary physics simulation.
@@ -164,6 +164,8 @@ export type CreatorAspect = 'studio' | 'reels-9-16' | 'youtube-16-9' | 'square-1
 export interface CreatorStudioConfig {
   aspect: CreatorAspect;
   showGhosts: boolean;
+  /** Number of live ghost peers stepped & rendered (0 = Off, 3 = Smooth default, 8 = Dense). */
+  ghostCount?: 0 | 3 | 8;
   showBrain: boolean;
   showForces: boolean;
   showTrajectory: boolean;

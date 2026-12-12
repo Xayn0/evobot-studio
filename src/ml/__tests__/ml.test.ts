@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_SIM_CONFIG, TASK_METADATA } from '../../types/sim';
 import type { AlgorithmId, Genome, RobotTaskId, SimConfig } from '../../types/sim';
 import {
+  ALGO_PRESETS,
+  ALGO_RACE_ORDER,
+  ALGO_VISUAL_META,
   EvolutionTrainer,
   TRAINED_PRESETS,
   computeWeightCount,
@@ -422,6 +425,38 @@ describe('loadPreset & baked TRAINED_PRESETS', () => {
     // Milestones are optional: Gen 1 baseline and the champion are always restored.
     trainer.loadPreset({ baseline: preset.baseline, champion: preset.champion, history: preset.history });
     expect(trainer.getMilestones().map((m) => m.generation)).toEqual([1, preset.champion.generation]);
+  });
+
+  it('ships valid 4-decimal pre-trained ALGO_PRESETS for all 4 robots x 3 algorithms', () => {
+    expect(ALGO_RACE_ORDER).toEqual(['es', 'ga-elitist', 'hybrid-adaptive']);
+    for (const alg of ALGO_RACE_ORDER) {
+      expect(ALGO_VISUAL_META[alg].label.length).toBeGreaterThan(0);
+      expect(ALGO_VISUAL_META[alg].color).toMatch(/^#/);
+    }
+
+    for (const task of PRESET_TASKS) {
+      const sizes = getLayerSizes(task, [12, 8]);
+      const count = computeWeightCount(sizes);
+      const byAlgo = ALGO_PRESETS[task];
+      expect(Object.keys(byAlgo).sort()).toEqual(['es', 'ga-elitist', 'hybrid-adaptive']);
+
+      for (const alg of ALGO_RACE_ORDER) {
+        const g = byAlgo[alg];
+        expect(g.layerSizes).toEqual(sizes);
+        expect(g.weights).toHaveLength(count);
+        expect(g.weights.every(Number.isFinite)).toBe(true);
+        expect(g.weights.every((w) => Math.abs(w * 10000 - Math.round(w * 10000)) < 1e-6)).toBe(true);
+        expect(g.distance).toBeGreaterThanOrEqual(4);
+        expect(g.survivedSeconds).toBeGreaterThanOrEqual(9.5);
+        if (task === 'carrier') {
+          expect(g.cargoKeptSeconds).toBeGreaterThanOrEqual(9.5);
+        }
+      }
+
+      // Each algorithm produced a distinct trained policy
+      expect(byAlgo.es.weights).not.toEqual(byAlgo['ga-elitist'].weights);
+      expect(byAlgo.es.weights).not.toEqual(byAlgo['hybrid-adaptive'].weights);
+    }
   });
 });
 

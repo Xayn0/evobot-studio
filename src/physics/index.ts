@@ -23,3 +23,4 @@ export {
 export type { BodyDef, BodyRole, BodyShape, Fixture, JointDef, PhysicsWorld, RevoluteJoint, RigidBody, Vec2 } from './world';
 export { FALL_ANGLE, PHASE_FREQUENCY, createRobotEnvironment } from './robots';
 export type { RobotEnvironment } from './robots';
+export { lerpAngle, interpolateRobotFrame, interpolateGhostFrames } from './interpolation';

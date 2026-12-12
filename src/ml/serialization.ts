@@ -16,7 +16,7 @@ const MAX_HIDDEN_SIZE = 512;
 
 const TASKS: RobotTaskId[] = ['biped', 'quadruped', 'carrier', 'hopper'];
 const ALGORITHMS: AlgorithmId[] = ['es', 'ga-elitist', 'hybrid-adaptive'];
-const TERRAINS: TerrainId[] = ['flat', 'hills', 'hurdles', 'stairs', 'curriculum'];
+const TERRAINS: TerrainId[] = ['flat', 'hills', 'hurdles', 'stairs', 'ramps', 'gaps', 'curriculum'];
 
 export interface SerializedBrainFile {
   format: typeof BRAIN_FORMAT;
