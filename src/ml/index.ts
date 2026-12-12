@@ -12,3 +12,5 @@ export { EvolutionTrainer } from './trainer';
 export type { EpisodeEvalResult, EpisodeEvaluator } from './trainer';
 export { BRAIN_FORMAT, exportBrainJson, importBrainJson } from './serialization';
 export type { SerializedBrainFile, ImportedBrain } from './serialization';
+export { TRAINED_PRESETS } from './presets';
+export type { TrainedPreset } from './presets';

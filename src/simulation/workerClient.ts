@@ -1,7 +1,7 @@
 import type { GenerationStats, SimConfig } from '../types/sim';
 import { EvolutionTrainer } from '../ml';
 import { createPhysicsEvaluator } from './runner';
-import type { TrainerSnapshot, WorkerRequest, WorkerResponse } from './worker';
+import type { TrainedPresetPayload, TrainerSnapshot, WorkerRequest, WorkerResponse } from './worker';
 
 export type ProgressCallback = (completed: number, total: number, stats: GenerationStats) => void;
 
@@ -125,6 +125,17 @@ export class TrainerClient {
       throw new Error('Trainer not initialized');
     }
     this.fallbackTrainer.injectChampionWeights(weights);
+    return this.buildFallbackSnapshot();
+  }
+
+  async loadPreset(preset: TrainedPresetPayload): Promise<TrainerSnapshot> {
+    if (this.worker) {
+      return this.sendWorker({ type: 'load-preset', preset });
+    }
+    if (!this.fallbackTrainer) {
+      throw new Error('Trainer not initialized');
+    }
+    this.fallbackTrainer.loadPreset(preset);
     return this.buildFallbackSnapshot();
   }
 

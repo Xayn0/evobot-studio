@@ -8,4 +8,9 @@ export {
   type LiveSwarmController,
 } from './runner';
 export { TrainerClient, type ProgressCallback } from './workerClient';
-export type { TrainerSnapshot, WorkerRequest, WorkerResponse } from './worker';
+export type {
+  TrainedPresetPayload,
+  TrainerSnapshot,
+  WorkerRequest,
+  WorkerResponse,
+} from './worker';

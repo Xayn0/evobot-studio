@@ -3,6 +3,7 @@ import { DEFAULT_SIM_CONFIG, TASK_METADATA } from '../../types/sim';
 import type { AlgorithmId, Genome, RobotTaskId, SimConfig } from '../../types/sim';
 import {
   EvolutionTrainer,
+  TRAINED_PRESETS,
   computeWeightCount,
   createRandomWeights,
   createRng,
@@ -257,6 +258,126 @@ describe('milestones, config updates & injection', () => {
     const before = trainer.getChampion().weights;
     trainer.injectChampionWeights([1, 2, 3]);
     expect(trainer.getChampion().weights).toEqual(before);
+  });
+});
+
+describe('loadPreset & baked TRAINED_PRESETS', () => {
+  const PRESET_TASKS: RobotTaskId[] = ['biped', 'quadruped', 'carrier', 'hopper'];
+  const presetConfig = (task: RobotTaskId): SimConfig => ({
+    ...DEFAULT_SIM_CONFIG,
+    task,
+    algorithm: 'es',
+    hiddenLayers: [12, 8],
+    populationSize: 28,
+  });
+
+  it('ships one preset per task with finite weights matching the [12, 8] topology', () => {
+    expect(Object.keys(TRAINED_PRESETS).sort()).toEqual([...PRESET_TASKS].sort());
+    for (const task of PRESET_TASKS) {
+      const preset = TRAINED_PRESETS[task];
+      const sizes = getLayerSizes(task, [12, 8]);
+      const count = computeWeightCount(sizes);
+      expect(preset.task).toBe(task);
+      expect(preset.label.length).toBeGreaterThan(0);
+      const genomes = [preset.baseline, preset.champion, ...preset.milestones.map((m) => m.genome)];
+      for (const g of genomes) {
+        expect(g.layerSizes).toEqual(sizes);
+        expect(g.weights).toHaveLength(count);
+        expect(g.weights.every(Number.isFinite)).toBe(true);
+        // Rounded to 4 decimals to keep the bundle small.
+        expect(g.weights.every((w) => Math.abs(w * 10000 - Math.round(w * 10000)) < 1e-6)).toBe(true);
+      }
+      expect(preset.baseline.generation).toBe(1);
+      expect(preset.champion.generation).toBeGreaterThanOrEqual(30);
+      expect(preset.champion.distance).toBeGreaterThan(preset.baseline.distance);
+
+      const milestoneGens = preset.milestones.map((m) => m.generation);
+      expect(milestoneGens[0]).toBe(1);
+      expect(milestoneGens[milestoneGens.length - 1]).toBe(preset.champion.generation);
+      expect(milestoneGens.length).toBeGreaterThanOrEqual(3);
+      expect(milestoneGens.length).toBeLessThanOrEqual(4);
+      expect(milestoneGens).toEqual([...milestoneGens].sort((a, b) => a - b));
+
+      expect(preset.history).toHaveLength(preset.champion.generation);
+      preset.history.forEach((s, i) => {
+        expect(s.generation).toBe(i + 1);
+        expect([s.bestFitness, s.meanFitness, s.medianFitness, s.bestDistance, s.meanDistance].every(Number.isFinite)).toBe(true);
+      });
+    }
+  });
+
+  it('restores champion, history, milestones and a lively population from a preset', () => {
+    for (const task of PRESET_TASKS) {
+      const preset = TRAINED_PRESETS[task];
+      const trainer = new EvolutionTrainer(presetConfig(task));
+      trainer.loadPreset(preset);
+
+      expect(trainer.getGeneration()).toBe(preset.champion.generation);
+      expect(trainer.getCurriculumLevel()).toBe(1);
+      expect(trainer.getChampion()).toEqual(preset.champion);
+      expect(trainer.getHistory()).toEqual(preset.history);
+      expect(trainer.getMilestones().map((m) => m.generation)).toEqual(preset.milestones.map((m) => m.generation));
+      expect(trainer.getMilestones()[0].genome.weights).toEqual(preset.baseline.weights);
+
+      const population = trainer.getPopulation();
+      expect(population).toHaveLength(28);
+      expect(population[0].weights).toEqual(preset.champion.weights);
+      for (const ghost of population.slice(1)) {
+        expect(ghost.weights).toHaveLength(preset.champion.weights.length);
+        expect(ghost.weights).not.toEqual(preset.champion.weights);
+        const maxDelta = Math.max(...ghost.weights.map((w, i) => Math.abs(w - preset.champion.weights[i])));
+        expect(maxDelta).toBeLessThan(0.5);
+      }
+
+    }
+
+    // The trainer keeps its own copy: later edits to the preset object never leak into it.
+    const source = structuredClone(TRAINED_PRESETS.biped);
+    const trainer = new EvolutionTrainer(presetConfig('biped'));
+    trainer.loadPreset(source);
+    const bestBefore = source.history[0].bestFitness;
+    source.history[0].bestFitness = 1e9;
+    source.champion.weights[0] = 1e9;
+    expect(trainer.getHistory()[0].bestFitness).toBe(bestBefore);
+    expect(trainer.getChampion().weights[0]).toBe(TRAINED_PRESETS.biped.champion.weights[0]);
+  });
+
+  it('continues training from the preset generation, keeping the champion unless beaten', () => {
+    const preset = TRAINED_PRESETS.hopper;
+    const config = presetConfig('hopper');
+    const trainer = new EvolutionTrainer(config);
+    trainer.loadPreset(preset);
+    const evaluate = makeControlBenchmark(config);
+    const stats = trainer.stepGeneration(evaluate);
+    expect(stats.generation).toBe(preset.champion.generation + 1);
+    expect(trainer.getHistory()).toHaveLength(preset.history.length + 1);
+    // Sim-step accounting continues from the restored run instead of restarting at zero.
+    expect(trainer.getHistory()[preset.history.length].elapsedSimSteps).toBeGreaterThan(
+      preset.history[preset.history.length - 1].elapsedSimSteps,
+    );
+  });
+
+  it('uses the last curriculum level for hybrid-adaptive and rejects mismatched presets', () => {
+    const preset = TRAINED_PRESETS.biped;
+    const hybrid = new EvolutionTrainer({ ...presetConfig('biped'), algorithm: 'hybrid-adaptive' });
+    const history = preset.history.map((s, i) => ({ ...s, curriculumLevel: i === preset.history.length - 1 ? 0.6 : 0.3 }));
+    hybrid.loadPreset({ ...preset, history });
+    expect(hybrid.getCurriculumLevel()).toBe(0.6);
+
+    const wrongTopology = new EvolutionTrainer({ ...presetConfig('biped'), hiddenLayers: [10, 6] });
+    expect(() => wrongTopology.loadPreset(preset)).toThrow(/topology/);
+    expect(wrongTopology.getGeneration()).toBe(0);
+
+    const trainer = new EvolutionTrainer(presetConfig('biped'));
+    const corrupt = { ...preset.champion, weights: preset.champion.weights.map((w, i) => (i === 3 ? Number.NaN : w)) };
+    expect(() => trainer.loadPreset({ ...preset, champion: corrupt })).toThrow();
+    expect(() => trainer.loadPreset({ ...preset, baseline: { ...preset.baseline, weights: [1, 2, 3] } })).toThrow();
+    expect(() => new EvolutionTrainer(presetConfig('quadruped')).loadPreset(preset)).toThrow();
+    expect(trainer.getGeneration()).toBe(0);
+
+    // Milestones are optional: Gen 1 baseline and the champion are always restored.
+    trainer.loadPreset({ baseline: preset.baseline, champion: preset.champion, history: preset.history });
+    expect(trainer.getMilestones().map((m) => m.generation)).toEqual([1, preset.champion.generation]);
   });
 });
 

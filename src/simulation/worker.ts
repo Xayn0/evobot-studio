@@ -1,6 +1,11 @@
 import type { GenerationStats, Genome, SimConfig } from '../types/sim';
 import { EvolutionTrainer } from '../ml';
+import type { TrainedPreset } from '../ml';
 import { createPhysicsEvaluator } from './runner';
+
+/** The parts of a {@link TrainedPreset} the trainer needs to resume from it. */
+export type TrainedPresetPayload = Pick<TrainedPreset, 'baseline' | 'champion' | 'history'> &
+  Partial<Pick<TrainedPreset, 'milestones'>>;
 
 export interface TrainerSnapshot {
   config: SimConfig;
@@ -17,7 +22,8 @@ export type WorkerRequest =
   | { id: number; type: 'init'; config: SimConfig }
   | { id: number; type: 'step-generations'; count: number }
   | { id: number; type: 'update-config'; patch: Partial<SimConfig> }
-  | { id: number; type: 'inject-brain'; weights: number[] };
+  | { id: number; type: 'inject-brain'; weights: number[] }
+  | { id: number; type: 'load-preset'; preset: TrainedPresetPayload };
 
 export type WorkerResponse =
   | { id: number; type: 'progress'; completed: number; total: number; stats: GenerationStats }
@@ -64,6 +70,12 @@ if (typeof self !== 'undefined' && typeof (self as unknown as DedicatedWorkerGlo
 
       if (req.type === 'inject-brain') {
         trainer.injectChampionWeights(req.weights);
+        ctx.postMessage({ id: req.id, type: 'result', state: buildSnapshot(trainer) } satisfies WorkerResponse);
+        return;
+      }
+
+      if (req.type === 'load-preset') {
+        trainer.loadPreset(req.preset);
         ctx.postMessage({ id: req.id, type: 'result', state: buildSnapshot(trainer) } satisfies WorkerResponse);
         return;
       }

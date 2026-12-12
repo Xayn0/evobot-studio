@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { DEFAULT_SIM_CONFIG, TASK_METADATA, type RobotTaskId, type SimConfig } from '../../types/sim';
-import { EvolutionTrainer } from '../../ml';
+import { EvolutionTrainer, TRAINED_PRESETS } from '../../ml';
 import { createPhysicsEvaluator, createLiveSwarm, recordEpisode, TrainerClient } from '../index';
 
 function makeFastConfig(task: RobotTaskId, overrides: Partial<SimConfig> = {}): SimConfig {
@@ -17,8 +17,8 @@ function makeFastConfig(task: RobotTaskId, overrides: Partial<SimConfig> = {}): 
 }
 
 describe('Physics + ML Simulation Convergence & Swarm Runner', () => {
-  it('records full episodes with neural activations and terrain profiles across all 3 robots', () => {
-    const tasks: RobotTaskId[] = ['biped', 'quadruped', 'carrier'];
+  it('records full episodes with neural activations and terrain profiles across all 4 robots', () => {
+    const tasks: RobotTaskId[] = ['biped', 'quadruped', 'carrier', 'hopper'];
     for (const task of tasks) {
       const cfg = makeFastConfig(task, { episodeSeconds: 2 });
       const trainer = new EvolutionTrainer(cfg);
@@ -90,6 +90,94 @@ describe('Physics + ML Simulation Convergence & Swarm Runner', () => {
       expect(peakDistance).toBeGreaterThan(1.0);
     }
   }, 30000);
+
+  it('evolves dynamic forward hopping (>= 7 m, upright) on the Pogo Hopper within 45 generations', () => {
+    const evaluator = createPhysicsEvaluator();
+    const cfg: SimConfig = { ...DEFAULT_SIM_CONFIG, task: 'hopper', algorithm: 'es', terrain: 'flat' };
+    const trainer = new EvolutionTrainer(cfg);
+    const g1 = trainer.stepGeneration(evaluator);
+    for (let gen = 2; gen <= 45; gen++) {
+      const stats = trainer.stepGeneration(evaluator);
+      expect(Number.isFinite(stats.bestFitness)).toBe(true);
+      expect(Number.isFinite(stats.meanFitness)).toBe(true);
+    }
+
+    const champion = trainer.getChampion();
+    expect(champion.fitness).toBeGreaterThan(g1.bestFitness);
+    expect(champion.distance).toBeGreaterThanOrEqual(7);
+    expect(champion.survivedSeconds).toBeGreaterThanOrEqual(cfg.episodeSeconds - 0.1);
+
+    // It genuinely hops: the foot repeatedly leaves the ground and the torso stays upright.
+    const recorded = recordEpisode(champion, cfg, 1);
+    const airborne = recorded.frames.filter((f) => !f.bodies.some((b) => b.groundContact)).length;
+    expect(airborne / recorded.frames.length).toBeGreaterThan(0.1);
+    expect(recorded.frames.every((f) => f.alive && f.nnInputs.every(Number.isFinite))).toBe(true);
+  }, 60000);
+
+  describe('baked TRAINED_PRESETS', () => {
+    const BENCHMARKS: Record<RobotTaskId, number> = { biped: 7, quadruped: 10, carrier: 8, hopper: 7 };
+    const presetConfig = (task: RobotTaskId): SimConfig => ({
+      ...DEFAULT_SIM_CONFIG,
+      task,
+      algorithm: 'es',
+      terrain: 'flat',
+      hiddenLayers: [12, 8],
+      populationSize: 28,
+    });
+
+    it.each(Object.keys(BENCHMARKS) as RobotTaskId[])(
+      '%s champion clears its locomotion benchmark in the real physics evaluator',
+      (task) => {
+        const preset = TRAINED_PRESETS[task];
+        const cfg = presetConfig(task);
+        const result = createPhysicsEvaluator()(preset.champion, cfg, 1);
+        const fullEpisode = cfg.episodeSeconds - 0.1;
+
+        expect(result.distance).toBeGreaterThanOrEqual(BENCHMARKS[task]);
+        expect(result.survivedSeconds).toBeGreaterThanOrEqual(fullEpisode);
+        if (task === 'carrier') expect(result.cargoKeptSeconds).toBeGreaterThanOrEqual(fullEpisode);
+        // The baked metrics are exactly what the (rounded) weights achieve.
+        expect(result.distance).toBeCloseTo(preset.champion.distance, 3);
+        expect(result.fitness).toBeCloseTo(preset.champion.fitness, 3);
+
+        const baseline = createPhysicsEvaluator()(preset.baseline, cfg, 1);
+        expect(result.fitness).toBeGreaterThan(baseline.fitness);
+        expect(result.distance).toBeGreaterThan(baseline.distance);
+      },
+    );
+
+    it('carrier preset hauls its crate the whole way without dropping it', () => {
+      const cfg = presetConfig('carrier');
+      const recorded = recordEpisode(TRAINED_PRESETS.carrier.champion, cfg, 1);
+      expect(recorded.frames.every((f) => f.alive && !f.cargoDropped)).toBe(true);
+      expect(recorded.distance).toBeGreaterThanOrEqual(8);
+    });
+
+    it('loads into the TrainerClient and drives a live swarm straight away', async () => {
+      const client = new TrainerClient();
+      await client.init(presetConfig('hopper'));
+      const preset = TRAINED_PRESETS.hopper;
+      const loaded = await client.loadPreset(preset);
+      expect(loaded.generation).toBe(preset.champion.generation);
+      expect(loaded.champion.weights).toEqual(preset.champion.weights);
+      expect(loaded.history).toHaveLength(preset.history.length);
+      expect(loaded.latestStats?.generation).toBe(preset.champion.generation);
+      expect(loaded.milestones.map((m) => m.generation)).toEqual(preset.milestones.map((m) => m.generation));
+      expect(loaded.population).toHaveLength(28);
+
+      const swarm = createLiveSwarm(loaded.population, loaded.config, loaded.curriculumLevel, 6);
+      let step = swarm.step();
+      for (let i = 0; i < 119; i++) step = swarm.step();
+      expect(step.ghostFrames).toHaveLength(6);
+      expect(step.championFrame.alive).toBe(true);
+      expect(step.championFrame.distance).toBeGreaterThan(1);
+
+      const next = await client.stepGenerations(1);
+      expect(next.generation).toBe(preset.champion.generation + 1);
+      expect(next.history).toHaveLength(preset.history.length + 1);
+      client.dispose();
+    });
+  });
 
   it('TrainerClient manages init, generation steps, config updates, brain injection, and dispose', async () => {
     const client = new TrainerClient();

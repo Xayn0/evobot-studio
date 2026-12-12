@@ -166,6 +166,63 @@ export class EvolutionTrainer {
     this.championStale = true;
   }
 
+  /**
+   * Restores a pre-trained run (e.g. a baked showcase preset): the champion becomes the new search
+   * center, history/milestones are restored for telemetry & comparisons, and the population is
+   * seeded with small perturbations of the champion so the live ghost swarm is populated at once.
+   * Throws if any genome does not fit the current network topology.
+   */
+  loadPreset(preset: {
+    baseline: Genome;
+    champion: Genome;
+    history: GenerationStats[];
+    milestones?: Array<{ generation: number; genome: Genome }>;
+  }): void {
+    const count = computeWeightCount(this.layerSizes);
+    const fits = (genome: Genome): boolean =>
+      genome.weights.length === count &&
+      genome.weights.every((w) => Number.isFinite(w)) &&
+      (genome.layerSizes.length === 0 || sameSizes(genome.layerSizes, this.layerSizes));
+    const milestones = preset.milestones ?? [];
+    if (!fits(preset.baseline) || !fits(preset.champion) || !milestones.every((m) => fits(m.genome))) {
+      throw new Error(
+        `Preset does not match the current network topology [${this.layerSizes.join(', ')}]`,
+      );
+    }
+
+    this.mean = preset.champion.weights.slice();
+    this.adamM = new Array<number>(count).fill(0);
+    this.adamV = new Array<number>(count).fill(0);
+    this.adamT = 0;
+
+    const history = preset.history.map((s) => ({ ...s, championGenome: cloneGenome(s.championGenome) }));
+    const last = history[history.length - 1];
+    // Continue numbering after the restored history so new generations never collide with it.
+    this.generation = Math.max(1, preset.champion.generation, last?.generation ?? 0);
+    this.curriculumLevel =
+      this.config.algorithm === 'hybrid-adaptive' ? (last?.curriculumLevel ?? 1) : 1;
+    this.curriculumRef = null;
+    this.history = history;
+    this.totalSimSteps = last?.elapsedSimSteps ?? 0;
+
+    this.milestones.clear();
+    const sorted = milestones.slice().sort((a, b) => a.generation - b.generation);
+    for (const m of sorted) this.milestones.set(m.generation, cloneGenome(m.genome));
+    this.milestones.set(1, cloneGenome(preset.baseline));
+    this.milestones.set(Math.max(1, preset.champion.generation), cloneGenome(preset.champion));
+
+    const sigma = 0.05;
+    this.population = [cloneGenome(preset.champion)];
+    while (this.population.length < this.config.populationSize) {
+      const weights = preset.champion.weights.map((w) => w + this.rng.gaussian() * sigma);
+      this.population.push(this.makeGenome(weights, `preset-${this.population.length}`));
+    }
+
+    this.champion = cloneGenome(preset.champion);
+    this.championLevel = this.curriculumLevel;
+    this.championStale = false;
+  }
+
   updateConfig(patch: Partial<SimConfig>): void {
     const prev = this.config;
     const next = sanitizeConfig({
