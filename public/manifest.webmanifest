@@ -1,0 +1,19 @@
+{
+  "name": "EvoBot Studio — Neural Robotics Visualizer",
+  "short_name": "EvoBot Studio",
+  "description": "Real-time 2D articulated robotics physics & live neural network neuroevolution studio.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#060913",
+  "theme_color": "#070a14",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

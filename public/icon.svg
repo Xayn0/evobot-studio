@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b132b" />
+      <stop offset="100%" stop-color="#050812" />
+    </linearGradient>
+    <linearGradient id="accent" x1="96" y1="88" x2="416" y2="424" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22d3ee" />
+      <stop offset="55%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#34d399" />
+    </linearGradient>
+    <linearGradient id="amber" x1="180" y1="110" x2="332" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <rect x="20" y="20" width="472" height="472" rx="94" stroke="url(#accent)" stroke-opacity="0.28" stroke-width="6" />
+  <!-- Subtle lab grid -->
+  <path d="M96 388H416M156 128V388M256 128V388M356 128V388" stroke="#38bdf8" stroke-opacity="0.12" stroke-width="4" stroke-linecap="round" />
+  <!-- Neural nodes above chassis -->
+  <path d="M168 148L256 120L344 148M168 148L256 184L344 148" stroke="url(#accent)" stroke-width="6" stroke-linecap="round" stroke-opacity="0.7" />
+  <circle cx="168" cy="148" r="14" fill="#22d3ee" />
+  <circle cx="256" cy="120" r="16" fill="#34d399" />
+  <circle cx="344" cy="148" r="14" fill="#22d3ee" />
+  <!-- Articulated Robot Torso -->
+  <rect x="164" y="196" width="184" height="64" rx="22" fill="#0f172a" stroke="url(#accent)" stroke-width="10" />
+  <!-- Sensor Visor -->
+  <rect x="278" y="214" width="46" height="22" rx="11" fill="url(#amber)" />
+  <!-- Articulated Legs -->
+  <path d="M214 260L178 326L212 378" stroke="url(#accent)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M298 260L340 322L308 378" stroke="#34d399" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Joint Servos -->
+  <circle cx="214" cy="260" r="14" fill="#0f172a" stroke="#22d3ee" stroke-width="7" />
+  <circle cx="178" cy="326" r="13" fill="#0f172a" stroke="#fbbf24" stroke-width="7" />
+  <circle cx="298" cy="260" r="14" fill="#0f172a" stroke="#34d399" stroke-width="7" />
+  <circle cx="340" cy="322" r="13" fill="#0f172a" stroke="#fb7185" stroke-width="7" />
+  <!-- Horizon Ground -->
+  <path d="M84 394H428" stroke="url(#accent)" stroke-width="8" stroke-linecap="round" />
+</svg>

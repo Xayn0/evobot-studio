@@ -1,21 +1,32 @@
 @import "tailwindcss";
 
 :root {
-  --evo-bg: #060913;
-  --evo-surface: rgba(12, 18, 34, 0.78);
+  --evo-bg: #050812;
+  --evo-surface: rgba(11, 17, 33, 0.84);
+  --evo-surface-strong: rgba(15, 23, 42, 0.94);
   --evo-border: rgba(148, 163, 184, 0.16);
+  --evo-accent: #22d3ee;
+  --evo-emerald: #34d399;
 }
 
 html,
 body,
 #root {
-  height: 100%;
+  min-height: 100%;
   margin: 0;
   padding: 0;
   background-color: var(--evo-bg);
   color: #f8fafc;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  overscroll-behavior: none;
+  overscroll-behavior-y: none;
+  overflow-x: hidden;
+}
+
+.evo-bg-grid {
+  background-color: var(--evo-bg);
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(34, 211, 238, 0.12), transparent),
+    radial-gradient(ellipse 50% 40% at 100% 0%, rgba(52, 211, 153, 0.08), transparent);
 }
 
 .evo-glass {
@@ -23,4 +34,65 @@ body,
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   border: 1px solid var(--evo-border);
+}
+
+.evo-glass-subtle {
+  background: rgba(15, 23, 42, 0.56);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.evo-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp custom range sliders */
+input[type="range"].evo-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border-radius: 9999px;
+  background: rgba(51, 65, 85, 0.85);
+  outline: none;
+}
+
+input[type="range"].evo-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #22d3ee;
+  border: 2px solid #060913;
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.35);
+  cursor: pointer;
+}
+
+input[type="range"].evo-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #22d3ee;
+  border: 2px solid #060913;
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.35);
+  cursor: pointer;
+}
+
+/* Compact scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.4);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(71, 85, 105, 0.65);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.85);
 }
