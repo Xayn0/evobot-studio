@@ -91,7 +91,7 @@ test.describe('EvoBot Studio', () => {
     await expectNoHorizontalOverflow(page);
   });
 
-  test('task tabs switch to quadruped and carrier and render cleanly', async ({ page }, testInfo) => {
+  test('task tabs switch to quadruped, carrier, and pogo hopper preset cleanly', async ({ page }, testInfo) => {
     await tid(page, 'task-tab-quadruped').click();
     await expectCanvasRendered(page, 'sim-canvas');
     await expectCanvasRendered(page, 'brain-canvas');
@@ -105,9 +105,31 @@ test.describe('EvoBot Studio', () => {
     // Let a few carrier frames draw before capturing.
     await page.waitForTimeout(800);
     await page.screenshot({ path: shot(testInfo, 'carrier') });
+
+    // Switch to 4th task tab (Pogo Hopper) and load Trained Champion preset
+    await tid(page, 'task-tab-hopper').click();
+    await expectCanvasRendered(page, 'sim-canvas');
+    await expectCanvasRendered(page, 'brain-canvas');
+
+    await tid(page, 'btn-load-preset').click();
+    await expect.poll(() => readNumber(tid(page, 'gen-counter')), { timeout: 10_000 }).toBeGreaterThanOrEqual(20);
+    await expect
+      .poll(() => readNumber(tid(page, 'best-distance-stat')), { timeout: 10_000 })
+      .toBeGreaterThanOrEqual(7);
+    await expectCanvasRendered(page, 'sim-canvas');
+    await expectNoHorizontalOverflow(page);
+
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: shot(testInfo, 'hopper') });
   });
 
-  test('creator studio 9:16 reels framing and compare mode toggle', async ({ page }, testInfo) => {
+  test('creator studio 9:16 reels framing, PNG thumbnail export, and compare mode toggle', async ({ page }, testInfo) => {
+    await expect.poll(() => readNumber(tid(page, 'gen-counter'))).toBeGreaterThanOrEqual(1);
+
+    // Load a Trained Champion first so BEST X.Xm marker clamping is exercised on 9:16 Reels
+    await tid(page, 'btn-load-preset').click();
+    await expect.poll(() => readNumber(tid(page, 'gen-counter')), { timeout: 10_000 }).toBeGreaterThanOrEqual(20);
+
     const reels = tid(page, 'aspect-btn-reels-9-16');
     if (!(await reels.isVisible())) {
       await tid(page, 'btn-creator-studio').click();
@@ -115,6 +137,10 @@ test.describe('EvoBot Studio', () => {
     await expect(reels).toBeVisible();
     await reels.click();
     await expectCanvasRendered(page, 'sim-canvas');
+    await expectNoHorizontalOverflow(page);
+
+    // Export PNG thumbnail cleanly
+    await tid(page, 'btn-snapshot-png').click();
     await expectNoHorizontalOverflow(page);
 
     await page.waitForTimeout(500);

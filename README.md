@@ -42,22 +42,26 @@ Pick the training algorithm live:
 
 Fitness is shaped by live-adjustable reward weights for distance, staying upright, energy penalty, and cargo stability.
 
-### Three robotics environments
+### Four robotics environments
 
 | Environment | Sensors → motors | Challenge |
 | --- | --- | --- |
 | **Biped Walker** | `16 → 4` | 2-leg dynamic balance and a forward stride |
 | **Quadruped Climber** | `24 → 8` | 4-leg gait over hills, hurdles, and stairs |
 | **Cargo Carrier** | `28 → 8` | 4-leg robot hauling an independent rigid crate, with cargo position, tilt, and contact as sensors |
+| **Pogo Hopper** | `11 → 2` | 1-leg spring-footed parkour jumper learning rhythmic leaps and upright landings |
 
 ### Creator Recording Studio
 
-- Framing modes: **Studio**, **9:16 Reels / Shorts**, **16:9 YouTube**, and **1:1 Square**.
+- Framing modes: **Studio**, **9:16 Reels / Shorts**, **16:9 YouTube**, and **1:1 Square** with viewport-clamped distance & `BEST` record markers.
 - Overlay toggles for swarm ghosts, brain view, force arrows, trajectory ribbon, HUD, and watermark.
-- **Record** exports WebM through the native `MediaRecorder` API.
+- **1-tap Trained Champions** loads pre-evolved showcase runs (including Gen 1 baseline, intermediate milestones, and high-distance champions) for every robot so Compare and Montage work immediately.
+- **PNG Thumbnail export** saves the live arena frame directly as a crisp `.png`, and **Record Video** exports 60fps WebM through the native `MediaRecorder` API.
+- **Optional WebAudio robotics SFX** (muted by default; toggle in the header) synthesizes poke, preset-load, turbo-complete, and new-record chimes with zero audio assets.
 - **Compare mode** shows early and late generations side by side. **Montage mode** is for quick highlight clips.
 - **Poke** pushes the robot mid-stride to show learned recovery reflexes. **Turbo Burst** trains 10 generations quickly.
 - **Export / Import brain** saves and loads trained controller genomes as files.
+- **Custom raster PWA & Android APK icons** (`public/icon-192.png` and `public/icon-512.png`, rendered from `public/icon.svg` via `node scripts/render-icons.mjs`) are bundled in `manifest.webmanifest` and copied into Android `mipmap-*` resources automatically.
 
 ## Development
 
@@ -107,10 +111,11 @@ cd android && ./gradlew assembleDebug # APK at android/app/build/outputs/apk/deb
 ## Project layout
 
 ```
+src/audio/        Optional synthesized WebAudio robotics SFX
 src/physics/      2D rigid-body solver, robot builders, procedural terrain
-src/ml/           MLP, PRNG, ES / GA / hybrid trainer, genome serialization
+src/ml/           MLP, PRNG, ES / GA / hybrid trainer, trained presets, genome serialization
 src/simulation/   Fixed-step runner, Web Worker and its client
 src/types/        Shared task, sensor, and config schema
 e2e/              Playwright end-to-end suite
-scripts/          Android project configuration
+scripts/          Android project configuration & raster PNG icon generator
 ```
