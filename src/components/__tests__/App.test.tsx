@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import App from '../../App';
 
@@ -51,11 +51,15 @@ describe('EvoBot Studio UI', () => {
 
     await waitFor(
       () => {
-        expect(Number(screen.getByTestId('gen-counter').textContent)).toBeGreaterThanOrEqual(1);
+        expect(Number(screen.getByTestId('gen-counter').textContent)).toBeGreaterThanOrEqual(30);
       },
       { timeout: 8000 },
     );
 
+    const bootDist = Number.parseFloat(
+      (screen.getByTestId('best-distance-stat').textContent ?? '').replace(/[^0-9.-]/g, ''),
+    );
+    expect(bootDist).toBeGreaterThanOrEqual(7);
     expect(screen.getByTestId('milestone-pill-1')).toBeInTheDocument();
   });
 
@@ -117,7 +121,7 @@ describe('EvoBot Studio UI', () => {
     );
 
     expect(screen.getByTestId('milestone-pill-1')).toBeInTheDocument();
-    expect(screen.getByTestId('milestone-pill-10')).toBeInTheDocument();
+    expect(screen.getByTestId('milestone-pill-50')).toBeInTheDocument();
   }, 25000);
 
   it('handles Poke Bot, 9:16 Reels framing, Compare Mode, Montage Mode, and selectors without errors', async () => {
@@ -229,6 +233,74 @@ describe('EvoBot Studio UI', () => {
     await waitFor(() => {
       expect(screen.getByText(/Saved PNG thumbnail/i)).toBeInTheDocument();
     });
+    expect(screen.getByTestId('sim-canvas')).toBeInTheDocument();
+  }, 15000);
+
+  it('supports Evolution Story mode, 3-Algorithm Race mode, Ghost pills, Slingshot drag, and v2.0 terrain/gravity/speed controls', async () => {
+    render(<App />);
+
+    await waitFor(
+      () => {
+        expect(Number(screen.getByTestId('gen-counter').textContent)).toBeGreaterThanOrEqual(30);
+      },
+      { timeout: 8000 },
+    );
+
+    // Ghost count pill selector defaults to 3 and switches cleanly between Off / 3 / 8
+    expect(screen.getByTestId('ghost-count-3')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('ghost-count-0'));
+    expect(screen.getByTestId('ghost-count-0')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('ghost-count-8'));
+    expect(screen.getByTestId('ghost-count-8')).toHaveAttribute('aria-pressed', 'true');
+
+    // Drag-to-slingshot on sim-canvas executes cleanly without errors
+    const simCanvas = screen.getByTestId('sim-canvas');
+    fireEvent.pointerDown(simCanvas, { pointerId: 1, clientX: 120, clientY: 160 });
+    fireEvent.pointerMove(simCanvas, { pointerId: 1, clientX: 210, clientY: 110 });
+    fireEvent.pointerUp(simCanvas, { pointerId: 1, clientX: 210, clientY: 110 });
+    expect(simCanvas).toBeInTheDocument();
+
+    // New terrains (ramps, gaps), 0.25x Ultra Slow-Mo, and quick Gravity preset pills
+    const terrainSelect = screen.getByTestId('terrain-select') as HTMLSelectElement;
+    fireEvent.change(terrainSelect, { target: { value: 'ramps' } });
+    await waitFor(() => expect(terrainSelect.value).toBe('ramps'));
+    fireEvent.change(terrainSelect, { target: { value: 'gaps' } });
+    await waitFor(() => expect(terrainSelect.value).toBe('gaps'));
+
+    const speedSelect = screen.getByTestId('speed-select') as HTMLSelectElement;
+    fireEvent.change(speedSelect, { target: { value: '0.25' } });
+    expect(speedSelect.value).toBe('0.25');
+
+    fireEvent.click(screen.getByTestId('gravity-pill-mars'));
+    await waitFor(() => {
+      expect(screen.getByTestId('gravity-pill-mars')).toHaveAttribute('aria-pressed', 'true');
+    });
+    fireEvent.click(screen.getByTestId('gravity-pill-earth'));
+    await waitFor(() => {
+      expect(screen.getByTestId('gravity-pill-earth')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    // 1-Click Evolution Story mode
+    const storyBtn = screen.getByTestId('btn-evolution-story');
+    fireEvent.click(storyBtn);
+    expect(storyBtn).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(storyBtn);
+    expect(storyBtn).toHaveAttribute('aria-pressed', 'false');
+
+    // 3-Algorithm Live Comparison Race mode
+    const raceBtn = screen.getByTestId('mode-algo-race');
+    fireEvent.click(raceBtn);
+    expect(raceBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('algo-race-view')).toBeInTheDocument();
+    expect(screen.getByTestId('algo-race-canvas')).toBeInTheDocument();
+    const leaderboard = screen.getByTestId('algo-race-leaderboard');
+    expect(leaderboard).toBeInTheDocument();
+    expect(within(leaderboard).getByText('OpenAI ES')).toBeInTheDocument();
+    expect(within(leaderboard).getByText('Elitist GA')).toBeInTheDocument();
+    expect(within(leaderboard).getByText('Hybrid ES+GA')).toBeInTheDocument();
+
+    fireEvent.click(raceBtn);
+    expect(raceBtn).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByTestId('sim-canvas')).toBeInTheDocument();
   }, 15000);
 });

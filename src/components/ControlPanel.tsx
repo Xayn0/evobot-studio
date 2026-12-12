@@ -69,6 +69,8 @@ export function ControlPanel({
             <option value="hills">Rolling Hills</option>
             <option value="hurdles">Low Hurdles</option>
             <option value="stairs">Stair Steps</option>
+            <option value="ramps">Ski Ramps</option>
+            <option value="gaps">Platform Gaps</option>
             <option value="curriculum">Adaptive Curriculum</option>
           </select>
         </label>
@@ -120,12 +122,46 @@ export function ControlPanel({
             onChange={(e) => onChangeSpeed(Number(e.target.value))}
             className="rounded-lg bg-slate-950/90 border border-slate-700/80 px-2.5 py-1.5 text-xs font-medium text-slate-100 focus:outline-none focus:border-cyan-400"
           >
+            <option value="0.25">0.25× Ultra Slow-Mo</option>
             <option value="0.5">0.5× Slow-Mo</option>
             <option value="1">1× Real-Time</option>
             <option value="2">2× Fast</option>
             <option value="4">4× Hyper</option>
           </select>
         </label>
+      </div>
+
+      {/* Quick Planetary Gravity Preset Pills */}
+      <div className="flex items-center justify-between gap-1.5" role="group" aria-label="Quick gravity presets">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 shrink-0">
+          Gravity
+        </span>
+        <div className="grid grid-cols-4 gap-1 flex-1">
+          {[
+            { id: 'earth', name: 'Earth', g: 9.81 },
+            { id: 'moon', name: 'Moon', g: 1.62 },
+            { id: 'mars', name: 'Mars', g: 3.71 },
+            { id: 'heavy', name: 'Heavy', g: 16.0 },
+          ].map((preset) => {
+            const active = activeGravityPreset === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                data-testid={`gravity-pill-${preset.id}`}
+                aria-pressed={active}
+                onClick={() => onUpdateConfig({ gravity: preset.g })}
+                className={`rounded-lg px-2 py-1 text-[10.5px] font-semibold transition cursor-pointer border ${
+                  active
+                    ? 'bg-cyan-500/25 border-cyan-400/55 text-cyan-200 shadow-[0_0_10px_rgba(34,211,238,0.16)]'
+                    : 'bg-slate-950/80 border-slate-800 text-slate-400 hover:text-slate-100 hover:border-slate-600'
+                }`}
+              >
+                {preset.name}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Neuroevolution Hyperparameters */}

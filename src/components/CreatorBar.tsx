@@ -247,15 +247,25 @@ export function CreatorBar({
   };
 
   const toggleFlags: Array<{
-    key: 'showGhosts' | 'showBrain' | 'showForces' | 'showTrajectory' | 'showHud';
+    key: 'showBrain' | 'showForces' | 'showTrajectory' | 'showHud';
     label: string;
   }> = [
-    { key: 'showGhosts', label: 'Ghosts' },
     { key: 'showBrain', label: 'Brain Inset' },
     { key: 'showForces', label: 'Forces' },
     { key: 'showTrajectory', label: 'Trail' },
     { key: 'showHud', label: 'HUD Burn-In' },
   ];
+
+  const activeGhostCount: 0 | 3 | 8 = !creatorConfig.showGhosts
+    ? 0
+    : (creatorConfig.ghostCount ?? 3);
+
+  const handleSelectGhostCount = (count: 0 | 3 | 8) => {
+    onChange({
+      showGhosts: count > 0,
+      ghostCount: count,
+    });
+  };
 
   return (
     <div className="evo-glass-subtle rounded-xl p-2 flex flex-col gap-2">
@@ -296,6 +306,36 @@ export function CreatorBar({
               >
                 <span className="hidden sm:inline">{opt.label}</span>
                 <span className="sm:hidden">{opt.short}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Ghosts Count Pill Selector (Always reachable: Off / 3 / 8) */}
+        <div
+          className="inline-flex items-center gap-1 rounded-lg bg-slate-900/80 border border-slate-800 px-1.5 py-0.5 text-[11px]"
+          role="group"
+          aria-label="Ghost swarm count"
+        >
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-1">
+            Ghosts
+          </span>
+          {([0, 3, 8] as const).map((count) => {
+            const active = activeGhostCount === count;
+            return (
+              <button
+                key={count}
+                type="button"
+                data-testid={`ghost-count-${count}`}
+                aria-pressed={active}
+                onClick={() => handleSelectGhostCount(count)}
+                className={`rounded-md px-2 py-0.5 font-mono font-semibold transition cursor-pointer ${
+                  active
+                    ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/45'
+                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                }`}
+              >
+                {count === 0 ? 'Off' : count}
               </button>
             );
           })}

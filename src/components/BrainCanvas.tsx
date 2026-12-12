@@ -45,6 +45,8 @@ export const BrainCanvas = forwardRef<BrainCanvasHandle, BrainCanvasProps>(funct
 ) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastFrameRef = useRef<RobotFrame | null>(null);
+  const lastDrawMsRef = useRef<number>(0);
+  const bgCacheRef = useRef<{ w: number; h: number; grad: CanvasGradient } | null>(null);
 
   const meta = TASK_METADATA[task];
 
@@ -57,8 +59,15 @@ export const BrainCanvas = forwardRef<BrainCanvasHandle, BrainCanvasProps>(funct
     return mats;
   }, [champion]);
 
-  const draw = (frame: RobotFrame | null) => {
+  const draw = (frame: RobotFrame | null, force = false) => {
     lastFrameRef.current = frame;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    // Throttle live brain redraws to ~30fps so 60/120Hz mobile & desktop viewports stay silky smooth
+    if (!force && lastDrawMsRef.current > 0 && now - lastDrawMsRef.current < 33) {
+      return;
+    }
+    lastDrawMsRef.current = now;
+
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -74,16 +83,22 @@ export const BrainCanvas = forwardRef<BrainCanvasHandle, BrainCanvasProps>(funct
     if (canvas.width !== targetW || canvas.height !== targetH) {
       canvas.width = targetW;
       canvas.height = targetH;
+      bgCacheRef.current = null;
     }
 
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // Background
-    const bg = ctx.createLinearGradient(0, 0, cssW, cssH);
-    bg.addColorStop(0, '#060c1a');
-    bg.addColorStop(1, '#081124');
-    ctx.fillStyle = bg;
+    // Cached Background Gradient
+    let bgCache = bgCacheRef.current;
+    if (!bgCache || bgCache.w !== cssW || bgCache.h !== cssH) {
+      const grad = ctx.createLinearGradient(0, 0, cssW, cssH);
+      grad.addColorStop(0, '#060c1a');
+      grad.addColorStop(1, '#081124');
+      bgCache = { w: cssW, h: cssH, grad };
+      bgCacheRef.current = bgCache;
+    }
+    ctx.fillStyle = bgCache.grad;
     ctx.fillRect(0, 0, cssW, cssH);
 
     const layerSizes = champion?.layerSizes ?? [meta.inputCount, 12, 8, meta.outputCount];
@@ -260,7 +275,7 @@ export const BrainCanvas = forwardRef<BrainCanvasHandle, BrainCanvasProps>(funct
     ref,
     () => ({
       renderBrain(frame: RobotFrame | null) {
-        draw(frame);
+        draw(frame, false);
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -268,14 +283,14 @@ export const BrainCanvas = forwardRef<BrainCanvasHandle, BrainCanvasProps>(funct
   );
 
   useEffect(() => {
-    draw(lastFrameRef.current);
+    draw(lastFrameRef.current, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layerMatrices, task, champion]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => draw(lastFrameRef.current));
+    const ro = new ResizeObserver(() => draw(lastFrameRef.current, true));
     ro.observe(canvas);
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
