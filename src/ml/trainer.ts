@@ -143,6 +143,10 @@ export class EvolutionTrainer {
     return cloneGenome(this.champion);
   }
 
+  getPopulation(): Genome[] {
+    return this.population.map(cloneGenome);
+  }
+
   /** Loads external weights (e.g. an imported brain) as the new search center and champion. */
   injectChampionWeights(weights: number[]): void {
     if (
