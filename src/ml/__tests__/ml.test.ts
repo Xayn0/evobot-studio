@@ -248,6 +248,50 @@ describe('milestones, config updates & injection', () => {
     expect(trainer.getChampion().layerSizes).toEqual([28, 10, 6, 8]);
   });
 
+  describe('stale champion invalidation on environment / reward changes', () => {
+    /** Same control benchmark, but the score is scaled / penalised by the live environment config. */
+    const environmentAwareEvaluator = (base: EpisodeEvaluator): EpisodeEvaluator => (genome, config, level) => {
+      const result = base(genome, config, level);
+      const terrainScale = config.terrain === 'flat' ? 1 : 0.1;
+      const fitness = result.fitness * terrainScale - config.rewardWeights.energyPenalty * 200;
+      return { ...result, fitness, distance: fitness * 0.1 };
+    };
+
+    const cases: Array<[string, Partial<SimConfig>]> = [
+      ['terrain', { terrain: 'hills' }],
+      ['energy penalty', { rewardWeights: { ...DEFAULT_SIM_CONFIG.rewardWeights, energyPenalty: 0.4 } }],
+    ];
+
+    it.each(cases)('promotes the true best genome after %s changes', (_label, patch) => {
+      const config: SimConfig = { ...DEFAULT_SIM_CONFIG, algorithm: 'es', populationSize: 20 };
+      const trainer = new EvolutionTrainer(config);
+      const evaluate = environmentAwareEvaluator(makeControlBenchmark(config));
+      for (let g = 0; g < 6; g++) trainer.stepGeneration(evaluate);
+      const oldChampion = trainer.getChampion();
+
+      trainer.updateConfig(patch);
+      const stats = trainer.stepGeneration(evaluate);
+
+      const champion = trainer.getChampion();
+      expect(stats.bestFitness).toBeLessThan(oldChampion.fitness);
+      expect(champion.generation).toBe(stats.generation);
+      expect(champion.fitness).toBe(stats.bestFitness);
+      expect(champion.weights).toEqual(stats.championGenome.weights);
+    });
+
+    it('keeps the champion when nothing environment-related changed', () => {
+      const config: SimConfig = { ...DEFAULT_SIM_CONFIG, algorithm: 'es', populationSize: 20 };
+      const trainer = new EvolutionTrainer(config);
+      const evaluate = environmentAwareEvaluator(makeControlBenchmark(config));
+      for (let g = 0; g < 6; g++) trainer.stepGeneration(evaluate);
+      const before = trainer.getChampion();
+
+      trainer.updateConfig({ mutationScale: 0.2 });
+      trainer.stepGeneration(evaluate);
+      expect(trainer.getChampion().fitness).toBeGreaterThanOrEqual(before.fitness);
+    });
+  });
+
   it('injects champion weights only when the length matches', () => {
     const trainer = new EvolutionTrainer(DEFAULT_SIM_CONFIG);
     const sizes = getLayerSizes('biped', DEFAULT_SIM_CONFIG.hiddenLayers);
@@ -392,10 +436,78 @@ describe('brain serialization', () => {
     expect(imported!.genome.layerSizes).toEqual(champion.layerSizes);
     expect(imported!.task).toBe('biped');
     expect(imported!.hiddenLayers).toEqual([12, 8]);
-    expect(imported!.genome.generation).toBe(3);
-    expect(imported!.genome.fitness).toBe(stats[2].bestFitness);
+    expect(imported!.genome.generation).toBe(champion.generation);
+    expect(imported!.genome.fitness).toBe(champion.fitness);
+    expect(imported!.genome.distance).toBe(champion.distance);
     expect(imported!.recommendedConfig?.algorithm).toBe('es');
     expect(JSON.parse(json).format).toBe('evobot-brain-v1');
+  });
+
+  it('writes the exported genome\'s own generation/fitness/distance even when latest stats differ', () => {
+    const { trainer, stats } = runGenerations('es', 40);
+    const gen5 = trainer.getMilestones().find((m) => m.generation === 5)!.genome;
+    const latest = stats[stats.length - 1];
+    expect(latest.generation).toBe(40);
+
+    const file = JSON.parse(exportBrainJson(gen5, trainer.getConfig(), latest)) as Record<string, unknown>;
+    expect(file.generation).toBe(5);
+    expect(file.fitness).toBe(gen5.fitness);
+    expect(file.distance).toBe(gen5.distance);
+    expect(file.survivedSeconds).toBe(gen5.survivedSeconds);
+    expect(file.cargoKeptSeconds).toBe(gen5.cargoKeptSeconds);
+    expect(file.fitness).not.toBe(latest.bestFitness);
+  });
+
+  it('clamps crafted config snapshots to safe bounds on import', () => {
+    const { trainer } = runGenerations('es', 1);
+    const good = JSON.parse(exportBrainJson(trainer.getChampion(), trainer.getConfig())) as Record<string, unknown>;
+    const crafted = {
+      ...good,
+      configSnapshot: {
+        ...(good.configSnapshot as Record<string, unknown>),
+        populationSize: 5_000_000,
+        episodeSeconds: 1e9,
+        mutationScale: 1e9,
+        gravity: -50,
+        seed: -3.5,
+      },
+    };
+    const imported = importBrainJson(JSON.stringify(crafted));
+    expect(imported).not.toBeNull();
+    const rec = imported!.recommendedConfig!;
+    expect(rec.populationSize).toBeLessThanOrEqual(60);
+    expect(rec.populationSize).toBeGreaterThanOrEqual(2);
+    expect(rec.episodeSeconds).toBeLessThanOrEqual(30);
+    expect(rec.mutationScale).toBeLessThanOrEqual(2);
+    expect(rec.gravity).toBe(0);
+    expect(Number.isInteger(rec.seed)).toBe(true);
+    expect(rec.seed).toBeGreaterThanOrEqual(0);
+
+    const tiny = importBrainJson(
+      JSON.stringify({
+        ...good,
+        configSnapshot: { ...(good.configSnapshot as Record<string, unknown>), populationSize: -4, episodeSeconds: 0, mutationScale: 0 },
+      }),
+    );
+    expect(tiny!.recommendedConfig!.populationSize).toBe(2);
+    expect(tiny!.recommendedConfig!.episodeSeconds).toBe(0.5);
+    expect(tiny!.recommendedConfig!.mutationScale).toBe(0.001);
+  });
+
+  it('trainer sanitizes absurd population / episode / gravity values', () => {
+    const trainer = new EvolutionTrainer({
+      ...DEFAULT_SIM_CONFIG,
+      populationSize: 5_000_000,
+      episodeSeconds: 1e9,
+      mutationScale: 1e9,
+      gravity: 1e9,
+    });
+    const cfg = trainer.getConfig();
+    expect(cfg.populationSize).toBeLessThanOrEqual(64);
+    expect(cfg.episodeSeconds).toBeLessThanOrEqual(30);
+    expect(cfg.mutationScale).toBeLessThanOrEqual(2);
+    expect(cfg.gravity).toBeLessThanOrEqual(30);
+    expect(trainer.getPopulation()).toHaveLength(cfg.populationSize);
   });
 
   it('rejects malformed, mistyped and wrong-length files with null', () => {

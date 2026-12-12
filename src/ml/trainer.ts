@@ -49,11 +49,14 @@ function sanitizeConfig(config: SimConfig): SimConfig {
     hiddenLayers: [config.hiddenLayers[0], config.hiddenLayers[1]],
     rewardWeights: { ...config.rewardWeights },
     populationSize: Number.isFinite(config.populationSize)
-      ? Math.max(2, Math.floor(config.populationSize))
+      ? clamp(Math.floor(config.populationSize), 2, 64)
       : 28,
     mutationRate: clamp(Number.isFinite(config.mutationRate) ? config.mutationRate : 0.1, 0, 1),
-    mutationScale: Math.max(1e-3, Number.isFinite(config.mutationScale) ? config.mutationScale : 0.25),
+    mutationScale: clamp(Number.isFinite(config.mutationScale) ? config.mutationScale : 0.25, 1e-3, 2),
     eliteFraction: clamp(Number.isFinite(config.eliteFraction) ? config.eliteFraction : 0.2, 0, 0.9),
+    gravity: clamp(Number.isFinite(config.gravity) ? config.gravity : 9.81, 0, 30),
+    episodeSeconds: clamp(Number.isFinite(config.episodeSeconds) ? config.episodeSeconds : 10, 0.5, 30),
+    seed: Number.isFinite(config.seed) ? Math.floor(config.seed) >>> 0 : 1,
   };
 }
 
@@ -238,6 +241,23 @@ export class EvolutionTrainer {
       this.layerSizes = nextSizes;
       this.reset();
       return;
+    }
+
+    // The environment or fitness function changed, so the stored champion's score is no longer
+    // comparable: let the next generation promote its true best under the new setup.
+    const pw = prev.rewardWeights;
+    const nw = next.rewardWeights;
+    if (
+      next.terrain !== prev.terrain ||
+      next.gravity !== prev.gravity ||
+      next.episodeSeconds !== prev.episodeSeconds ||
+      nw.distance !== pw.distance ||
+      nw.upright !== pw.upright ||
+      nw.energyPenalty !== pw.energyPenalty ||
+      nw.cargoStability !== pw.cargoStability
+    ) {
+      this.championStale = true;
+      this.curriculumRef = null;
     }
 
     if (next.seed !== prev.seed) this.rng = createRng(next.seed + this.generation);

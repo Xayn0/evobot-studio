@@ -49,15 +49,19 @@ function inferTask(layerSizes: number[], fallback: RobotTaskId): RobotTaskId {
   return match ?? fallback;
 }
 
-export function exportBrainJson(genome: Genome, config: SimConfig, stats?: GenerationStats): string {
+/**
+ * The genome's own generation/fitness/distance are authoritative; `_stats` is accepted only for
+ * call-site compatibility (run-level stats must never overwrite a milestone genome's metadata).
+ */
+export function exportBrainJson(genome: Genome, config: SimConfig, _stats?: GenerationStats): string {
   const file: SerializedBrainFile = {
     format: BRAIN_FORMAT,
     task: inferTask(genome.layerSizes, config.task),
     layerSizes: [...genome.layerSizes],
     weights: [...genome.weights],
-    generation: stats ? stats.generation : genome.generation,
-    fitness: stats ? stats.bestFitness : genome.fitness,
-    distance: stats ? stats.bestDistance : genome.distance,
+    generation: genome.generation,
+    fitness: genome.fitness,
+    distance: genome.distance,
     survivedSeconds: genome.survivedSeconds,
     cargoKeptSeconds: genome.cargoKeptSeconds,
     configSnapshot: {
@@ -96,17 +100,21 @@ function sanitizeConfigSnapshot(raw: unknown): Partial<SimConfig> | undefined {
   const terrain = pickEnum(raw.terrain, TERRAINS);
   if (terrain) out.terrain = terrain;
 
-  const num = (key: 'populationSize' | 'mutationRate' | 'mutationScale' | 'eliteFraction' | 'gravity' | 'episodeSeconds' | 'seed') => {
+  const num = (
+    key: 'populationSize' | 'mutationRate' | 'mutationScale' | 'eliteFraction' | 'gravity' | 'episodeSeconds' | 'seed',
+    map: (v: number) => number = (v) => v,
+  ) => {
     const v = raw[key];
-    if (typeof v === 'number' && Number.isFinite(v)) out[key] = v;
+    if (typeof v === 'number' && Number.isFinite(v)) out[key] = map(v);
   };
-  num('populationSize');
+  const clampTo = (lo: number, hi: number) => (v: number) => Math.min(hi, Math.max(lo, v));
+  num('populationSize', (v) => Math.floor(clampTo(2, 60)(v)));
   num('mutationRate');
-  num('mutationScale');
+  num('mutationScale', clampTo(0.001, 2));
   num('eliteFraction');
-  num('gravity');
-  num('episodeSeconds');
-  num('seed');
+  num('gravity', clampTo(0, 30));
+  num('episodeSeconds', clampTo(0.5, 30));
+  num('seed', (v) => Math.floor(v) >>> 0);
 
   if (
     Array.isArray(raw.hiddenLayers) &&

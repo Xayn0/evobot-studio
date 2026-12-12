@@ -378,7 +378,7 @@ export function createRobotEnvironment(config: SimConfig, curriculumLevel = 0): 
   const meta = TASK_METADATA[task];
   const terrain = createTerrain(config.terrain, config.seed, curriculumLevel);
   const gravity = finite(config.gravity, 9.81);
-  const episodeSeconds = Math.max(0.5, finite(config.episodeSeconds, 10));
+  const episodeSeconds = clamp(finite(config.episodeSeconds, 10), 0.5, 30);
   const weights = config.rewardWeights;
 
   let robot: RobotHandles = buildRobot(task, terrain, gravity);
