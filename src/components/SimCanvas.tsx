@@ -744,6 +744,7 @@ export function drawRobotScene(
   for (let m = firstFlag; m <= maxWorldX + 1; m += 5) {
     const gy = sampleTerrainHeightAt(m, options.terrain, options.terrainPoints);
     const { sx, sy } = worldToScreen(m, gy);
+    if (sx < -6 || sx > cssW + 6) continue;
     const poleH = options.compact ? 26 : 36;
 
     ctx.save();
@@ -757,17 +758,18 @@ export function drawRobotScene(
     const flagText = `${m}m`;
     ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
     const fw = Math.max(26, ctx.measureText(flagText).width + 10);
+    const boxX = Math.max(6, Math.min(cssW - fw - 6, sx));
     ctx.fillStyle = m === 0 ? 'rgba(16, 185, 129, 0.24)' : 'rgba(14, 165, 233, 0.22)';
     ctx.strokeStyle = m === 0 ? '#34d399' : '#38bdf8';
     ctx.lineWidth = 1;
-    drawRoundedRectPath(ctx, sx, sy - poleH, fw, 16, 4);
+    drawRoundedRectPath(ctx, boxX, sy - poleH, fw, 16, 4);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = m === 0 ? '#a7f3d0' : '#bae6fd';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(flagText, sx + fw / 2, sy - poleH + 8.5);
+    ctx.fillText(flagText, boxX + fw / 2, sy - poleH + 8.5);
     ctx.restore();
   }
 
@@ -775,30 +777,33 @@ export function drawRobotScene(
   if (options.bestDistance >= 1.2 && options.bestDistance >= minWorldX && options.bestDistance <= maxWorldX) {
     const gy = sampleTerrainHeightAt(options.bestDistance, options.terrain, options.terrainPoints);
     const { sx, sy } = worldToScreen(options.bestDistance, gy);
-    ctx.save();
-    ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(sx, sy - 64);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    if (sx >= -6 && sx <= cssW + 6) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx, sy - 64);
+      ctx.stroke();
+      ctx.setLineDash([]);
 
-    const label = `BEST ${options.bestDistance.toFixed(1)}m`;
-    ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-    const lw = ctx.measureText(label).width + 10;
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
-    ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 1;
-    drawRoundedRectPath(ctx, sx - lw / 2, sy - 80, lw, 16, 4);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#fde68a';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, sx, sy - 72);
-    ctx.restore();
+      const label = `BEST ${options.bestDistance.toFixed(1)}m`;
+      ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      const lw = ctx.measureText(label).width + 10;
+      const clampedBoxX = Math.max(8, Math.min(cssW - lw - 8, sx - lw / 2));
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 1;
+      drawRoundedRectPath(ctx, clampedBoxX, sy - 80, lw, 16, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fde68a';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, clampedBoxX + lw / 2, sy - 72);
+      ctx.restore();
+    }
   }
 
   // 4. Trajectory ribbon behind champion torso

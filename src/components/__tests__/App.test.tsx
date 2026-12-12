@@ -5,6 +5,28 @@ import App from '../../App';
 
 beforeAll(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => {
+    cb(new Blob(['png'], { type: 'image/png' }));
+  });
+  if (typeof URL.createObjectURL !== 'function') {
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      writable: true,
+      value: () => 'blob:mock-evobot-png',
+    });
+  } else {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock-evobot-png');
+  }
+  if (typeof URL.revokeObjectURL !== 'function') {
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      writable: true,
+      value: () => {},
+    });
+  } else {
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  }
 });
 
 afterEach(() => {
@@ -152,6 +174,61 @@ describe('EvoBot Studio UI', () => {
 
     fireEvent.click(montageBtn);
     expect(montageBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('sim-canvas')).toBeInTheDocument();
+  }, 15000);
+
+  it('switches to Pogo Hopper (11→12→8→2), loads Trained Champion preset, toggles SFX, and exports PNG cleanly', async () => {
+    render(<App />);
+
+    await waitFor(
+      () => {
+        expect(Number(screen.getByTestId('gen-counter').textContent)).toBeGreaterThanOrEqual(1);
+      },
+      { timeout: 8000 },
+    );
+
+    // Switch to 4th task tab: Pogo Hopper
+    const hopperTab = screen.getByTestId('task-tab-hopper');
+    fireEvent.click(hopperTab);
+
+    await waitFor(
+      () => {
+        expect(hopperTab).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByText(/1-leg spring-footed parkour jumper/i)).toBeInTheDocument();
+        expect(screen.getByText(/11→12→8→2/)).toBeInTheDocument();
+      },
+      { timeout: 8000 },
+    );
+
+    // 1-tap Trained Champion preset loader
+    fireEvent.click(screen.getByTestId('btn-load-preset'));
+
+    await waitFor(
+      () => {
+        const gen = Number(screen.getByTestId('gen-counter').textContent);
+        const distText = screen.getByTestId('best-distance-stat').textContent ?? '';
+        const dist = Number.parseFloat(distText.replace(/[^0-9.-]/g, ''));
+        expect(gen).toBeGreaterThanOrEqual(30);
+        expect(dist).toBeGreaterThanOrEqual(7);
+      },
+      { timeout: 8000 },
+    );
+
+    // Optional synthesized SFX header toggle (muted by default)
+    const soundBtn = screen.getByTestId('btn-sound-toggle');
+    expect(soundBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(soundBtn);
+    expect(soundBtn).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(soundBtn);
+    expect(soundBtn).toHaveAttribute('aria-pressed', 'false');
+
+    // PNG Thumbnail export button handles click cleanly
+    const pngBtn = screen.getByTestId('btn-snapshot-png');
+    expect(pngBtn).toBeInTheDocument();
+    fireEvent.click(pngBtn);
+    await waitFor(() => {
+      expect(screen.getByText(/Saved PNG thumbnail/i)).toBeInTheDocument();
+    });
     expect(screen.getByTestId('sim-canvas')).toBeInTheDocument();
   }, 15000);
 });

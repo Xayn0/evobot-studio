@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  ArrowUpRight,
   Bot,
   Box,
   Clapperboard,
@@ -12,9 +13,13 @@ import {
   Play,
   RotateCcw,
   Sparkles,
+  Trophy,
+  Volume2,
+  VolumeX,
   Zap,
 } from 'lucide-react';
-import { exportBrainJson, importBrainJson } from './ml';
+import { createRoboticsSfx, type RoboticsSfx } from './audio/sfx';
+import { TRAINED_PRESETS, exportBrainJson, importBrainJson } from './ml';
 import { FRAME_DT } from './physics';
 import {
   TrainerClient,
@@ -58,7 +63,14 @@ const TASK_TABS: Array<{
   { id: 'biped', shortName: 'Biped', testId: 'task-tab-biped' },
   { id: 'quadruped', shortName: 'Quadruped', testId: 'task-tab-quadruped' },
   { id: 'carrier', shortName: 'Cargo Carrier', testId: 'task-tab-carrier' },
+  { id: 'hopper', shortName: 'Hopper', testId: 'task-tab-hopper' },
 ];
+
+function computeSnapshotBestDistance(snap: TrainerSnapshot): number {
+  const latest = snap.latestStats?.bestDistance ?? snap.champion.distance;
+  const peakHistory = snap.history.reduce((max, h) => Math.max(max, h.bestDistance), 0);
+  return Math.max(latest, peakHistory, snap.champion.distance);
+}
 
 type ViewportMode = 'live' | 'compare' | 'montage';
 
@@ -79,9 +91,12 @@ export function App() {
   const [milestonePreviewGen, setMilestonePreviewGen] = useState<number | null>(null);
   const [creatorConfig, setCreatorConfig] = useState<CreatorStudioConfig>(DEFAULT_CREATOR_CONFIG);
   const [isRecording, setIsRecording] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const clientRef = useRef<TrainerClient | null>(null);
+  const sfxRef = useRef<RoboticsSfx | null>(null);
+  const lastRecordDistanceRef = useRef<number>(0);
   const swarmRef = useRef<LiveSwarmController | null>(null);
   const simCanvasRef = useRef<SimCanvasHandle | null>(null);
   const brainCanvasRef = useRef<BrainCanvasHandle | null>(null);
@@ -229,7 +244,9 @@ export function App() {
   useEffect(() => {
     let cancelled = false;
     const client = new TrainerClient();
+    const sfx = createRoboticsSfx();
     clientRef.current = client;
+    sfxRef.current = sfx;
     const seq = ++sessionSeqRef.current;
 
     const boot = async () => {
@@ -239,6 +256,7 @@ export function App() {
         if (!cancelled && sessionSeqRef.current === seq) {
           setSnapshot(gen1);
           setConfig(gen1.config);
+          lastRecordDistanceRef.current = computeSnapshotBestDistance(gen1);
         }
       } catch (err) {
         if (!cancelled) {
@@ -252,8 +270,12 @@ export function App() {
     return () => {
       cancelled = true;
       client.dispose();
+      sfx.dispose();
       if (clientRef.current === client) {
         clientRef.current = null;
+      }
+      if (sfxRef.current === sfx) {
+        sfxRef.current = null;
       }
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
@@ -357,6 +379,11 @@ export function App() {
         const nextSnapshot = await client.stepGenerations(1);
         if (!cancelled && sessionSeqRef.current === seq) {
           setSnapshot(nextSnapshot);
+          const nextBest = computeSnapshotBestDistance(nextSnapshot);
+          if (nextBest >= lastRecordDistanceRef.current + 0.4) {
+            lastRecordDistanceRef.current = nextBest;
+            sfxRef.current?.playNewRecord();
+          }
         }
       } catch (err) {
         if (!cancelled) {
@@ -403,6 +430,7 @@ export function App() {
         if (sessionSeqRef.current === seq) {
           setSnapshot(gen1);
           setConfig(gen1.config);
+          lastRecordDistanceRef.current = computeSnapshotBestDistance(gen1);
           if (message) notify(message);
         }
       } catch (err) {
@@ -479,6 +507,8 @@ export function App() {
       });
       if (sessionSeqRef.current === seq) {
         setSnapshot(nextSnapshot);
+        lastRecordDistanceRef.current = computeSnapshotBestDistance(nextSnapshot);
+        sfxRef.current?.playTurboComplete();
         notify(
           `Turbo Burst complete · Gen ${nextSnapshot.generation} (${(
             nextSnapshot.latestStats?.bestDistance ?? nextSnapshot.champion.distance
@@ -495,11 +525,62 @@ export function App() {
     }
   };
 
+  const handleLoadPreset = async () => {
+    const client = clientRef.current;
+    if (!client) return;
+    const preset = TRAINED_PRESETS[config.task];
+
+    setIsTrainingLive(false);
+    setBurstProgress(null);
+    setMilestonePreviewGen(null);
+    setViewportMode('live');
+
+    const nextConfig: SimConfig = {
+      ...config,
+      algorithm: 'es',
+      terrain: 'flat',
+      hiddenLayers: [...DEFAULT_SIM_CONFIG.hiddenLayers] as [number, number],
+      gravity: DEFAULT_SIM_CONFIG.gravity,
+      episodeSeconds: DEFAULT_SIM_CONFIG.episodeSeconds,
+      rewardWeights: { ...DEFAULT_SIM_CONFIG.rewardWeights },
+    };
+    setConfig(nextConfig);
+
+    const seq = ++sessionSeqRef.current;
+    busyStepRef.current = true;
+    try {
+      await client.init(nextConfig);
+      const loaded = await client.loadPreset(preset);
+      if (sessionSeqRef.current === seq) {
+        setConfig(loaded.config);
+        setSnapshot(loaded);
+        lastRecordDistanceRef.current = computeSnapshotBestDistance(loaded);
+        sfxRef.current?.playPresetLoaded();
+        notify(
+          `Loaded ${preset.label} (Gen ${preset.champion.generation}, ${preset.champion.distance.toFixed(2)}m) — try Compare or Montage!`,
+        );
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to load trained champion preset');
+    } finally {
+      busyStepRef.current = false;
+    }
+  };
+
+  const handleToggleSound = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      sfxRef.current?.setEnabled(next);
+      return next;
+    });
+  };
+
   const handlePoke = useCallback(
     (fx = -150, fy = 55, worldX?: number, worldY?: number) => {
       const swarm = swarmRef.current;
       if (!swarm) return;
       swarm.pokeChampion(fx, fy);
+      sfxRef.current?.playPoke();
 
       const frame = lastChampionFrameRef.current;
       const px = worldX ?? frame?.torsoX ?? 0;
@@ -577,6 +658,7 @@ export function App() {
       const injected = await client.injectBrain(imported.genome.weights);
       if (sessionSeqRef.current === seq) {
         setSnapshot(injected);
+        lastRecordDistanceRef.current = computeSnapshotBestDistance(injected);
         notify(`Loaded ${TASK_METADATA[imported.task].name} brain (Gen ${imported.genome.generation})`);
       }
     } catch {
@@ -617,7 +699,7 @@ export function App() {
           {/* Robot Task Switcher Tabs */}
           <nav
             aria-label="Robot tasks"
-            className="flex items-center gap-1 rounded-xl bg-slate-900/90 border border-slate-800 p-1"
+            className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-900/90 border border-slate-800 p-1 max-w-full"
           >
             {TASK_TABS.map((tab) => {
               const active = config.task === tab.id;
@@ -628,7 +710,7 @@ export function App() {
                   data-testid={tab.testId}
                   aria-pressed={active}
                   onClick={() => handleSelectTask(tab.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold transition cursor-pointer ${
                     active
                       ? 'bg-gradient-to-r from-cyan-500/25 to-emerald-500/20 text-cyan-200 border border-cyan-400/45 shadow-[0_0_16px_rgba(34,211,238,0.18)]'
                       : 'text-slate-400 hover:text-slate-100 border border-transparent'
@@ -637,13 +719,14 @@ export function App() {
                   {tab.id === 'biped' && <Footprints className="h-3.5 w-3.5" />}
                   {tab.id === 'quadruped' && <Activity className="h-3.5 w-3.5" />}
                   {tab.id === 'carrier' && <Box className="h-3.5 w-3.5 text-amber-300" />}
+                  {tab.id === 'hopper' && <ArrowUpRight className="h-3.5 w-3.5 text-emerald-300" />}
                   <span>{tab.shortName}</span>
                 </button>
               );
             })}
           </nav>
 
-          {/* Live Telemetry Readouts + Cross-Link */}
+          {/* Live Telemetry Readouts + Sound Toggle + Cross-Link */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1.5 rounded-xl bg-slate-900/85 border border-slate-800 px-2.5 py-1.5 text-xs font-mono evo-tabular">
               <span className="text-[10px] uppercase text-slate-400">Gen</span>
@@ -661,6 +744,22 @@ export function App() {
                 {bestFitness.toFixed(1)}
               </span>
             </div>
+
+            <button
+              type="button"
+              data-testid="btn-sound-toggle"
+              aria-pressed={soundEnabled}
+              aria-label={soundEnabled ? 'Mute robotics sound effects' : 'Enable robotics sound effects'}
+              title={soundEnabled ? 'Robotics SFX: On' : 'Robotics SFX: Muted'}
+              onClick={handleToggleSound}
+              className={`inline-flex items-center justify-center rounded-xl border p-1.5 transition cursor-pointer ${
+                soundEnabled
+                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 shadow-[0_0_12px_rgba(52,211,153,0.18)]'
+                  : 'bg-slate-900/90 border-slate-700/80 text-slate-400 hover:text-slate-100 hover:border-slate-500'
+              }`}
+            >
+              {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            </button>
 
             <a
               href="https://xayn0.github.io/pocketplay-os/"
@@ -723,6 +822,17 @@ export function App() {
                     ? `Evolving ${burstProgress.completed}/${burstProgress.total}`
                     : '+10 Gens Turbo'}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="btn-load-preset"
+                onClick={() => void handleLoadPreset()}
+                title={`Load pre-evolved ${TRAINED_PRESETS[config.task].label} champion & milestones`}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500/20 via-teal-500/20 to-amber-500/25 hover:from-emerald-500/30 hover:to-amber-500/35 border border-amber-400/50 px-3 py-1.5 text-xs font-bold text-amber-100 transition cursor-pointer shadow-[0_0_16px_rgba(251,191,36,0.16)]"
+              >
+                <Trophy className="h-3.5 w-3.5 text-amber-300" />
+                <span>Trained Champion</span>
               </button>
 
               <button

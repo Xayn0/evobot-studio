@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   CircleDot,
+  ImageDown,
   Square,
   Video,
 } from 'lucide-react';
@@ -170,6 +171,61 @@ export function CreatorBar({
     }
   };
 
+  const handleExportPng = () => {
+    const canvas = getCanvas();
+    if (!canvas) {
+      onNotify('Switch back to the Live Arena to export a PNG thumbnail.');
+      return;
+    }
+
+    const filename = `evobot-${task}-gen${generation}-${creatorConfig.aspect}.png`;
+
+    const downloadHref = (href: string, revokeAfter: boolean) => {
+      const a = document.createElement('a');
+      a.href = href;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      if (revokeAfter) {
+        window.setTimeout(() => URL.revokeObjectURL(href), 4000);
+      }
+      onNotify(`Saved PNG thumbnail (${filename})`);
+    };
+
+    const fallbackToDataUrl = () => {
+      try {
+        if (typeof canvas.toDataURL === 'function') {
+          const dataUrl = canvas.toDataURL('image/png');
+          if (dataUrl) {
+            downloadHref(dataUrl, false);
+            return;
+          }
+        }
+        onNotify('PNG thumbnail export is unavailable in this browser environment.');
+      } catch {
+        onNotify('PNG thumbnail export is unavailable in this browser environment.');
+      }
+    };
+
+    if (typeof canvas.toBlob === 'function') {
+      try {
+        canvas.toBlob((blob) => {
+          if (blob && typeof URL.createObjectURL === 'function') {
+            const url = URL.createObjectURL(blob);
+            downloadHref(url, true);
+          } else {
+            fallbackToDataUrl();
+          }
+        }, 'image/png');
+      } catch {
+        fallbackToDataUrl();
+      }
+    } else {
+      fallbackToDataUrl();
+    }
+  };
+
   const toggleFlags: Array<{
     key: 'showGhosts' | 'showBrain' | 'showForces' | 'showTrajectory' | 'showHud';
     label: string;
@@ -225,29 +281,42 @@ export function CreatorBar({
           })}
         </div>
 
-        {/* Record 60fps Video Button */}
-        <button
-          type="button"
-          data-testid="btn-record-video"
-          onClick={handleToggleRecord}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer border ${
-            isRecording
-              ? 'bg-rose-600 hover:bg-rose-500 border-rose-400 text-white shadow-[0_0_18px_rgba(244,63,94,0.45)]'
-              : 'bg-slate-900/90 hover:bg-slate-800 border-rose-500/45 text-rose-200'
-          }`}
-        >
-          {isRecording ? (
-            <>
-              <Square className="h-3 w-3 fill-current" />
-              <span className="evo-tabular">Stop {formatDuration(recordSeconds)}</span>
-            </>
-          ) : (
-            <>
-              <Video className="h-3.5 w-3.5 text-rose-400" />
-              <span>Record Video</span>
-            </>
-          )}
-        </button>
+        {/* PNG Thumbnail + Record 60fps Video Buttons */}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="btn-snapshot-png"
+            onClick={handleExportPng}
+            title="Export current frame as a PNG thumbnail"
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer border bg-slate-900/90 hover:bg-slate-800 border-cyan-500/40 text-cyan-200"
+          >
+            <ImageDown className="h-3.5 w-3.5 text-cyan-300" />
+            <span>PNG</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="btn-record-video"
+            onClick={handleToggleRecord}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer border ${
+              isRecording
+                ? 'bg-rose-600 hover:bg-rose-500 border-rose-400 text-white shadow-[0_0_18px_rgba(244,63,94,0.45)]'
+                : 'bg-slate-900/90 hover:bg-slate-800 border-rose-500/45 text-rose-200'
+            }`}
+          >
+            {isRecording ? (
+              <>
+                <Square className="h-3 w-3 fill-current" />
+                <span className="evo-tabular">Stop {formatDuration(recordSeconds)}</span>
+              </>
+            ) : (
+              <>
+                <Video className="h-3.5 w-3.5 text-rose-400" />
+                <span>Record Video</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Expandable Creator Studio Overlay Controls */}
