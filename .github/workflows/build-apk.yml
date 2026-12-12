@@ -5,9 +5,6 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 concurrency:
   group: build-apk-${{ github.ref }}
   cancel-in-progress: true
@@ -16,8 +13,12 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -39,6 +40,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Run tests
+        run: npm test
+
       - name: Build web app
         run: npm run build
 
@@ -51,6 +55,18 @@ jobs:
 
       - name: Sync Capacitor
         run: npx cap sync android
+
+      - name: Restore fixed debug keystore (optional)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p "$HOME/.android"
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+            echo "Restored fixed debug keystore"
+          else
+            echo "ANDROID_DEBUG_KEYSTORE_B64 not set; Gradle will generate a throwaway debug keystore"
+          fi
 
       - name: Assemble debug APK
         run: |
@@ -71,6 +87,31 @@ jobs:
           path: dist-apk/EvoBot-Studio-debug.apk
           if-no-files-found: error
 
+  publish:
+    needs: apk
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: EvoBot-Studio-debug-apk
+          path: dist-apk
+
+      - name: Move latest-apk tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f latest-apk "$GITHUB_SHA"
+          git push -f origin refs/tags/latest-apk
+
       - name: Publish latest-apk release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -83,6 +124,6 @@ jobs:
             gh release create latest-apk dist-apk/EvoBot-Studio-debug.apk \
               --title "EvoBot Studio - Latest Android APK" \
               --notes "$NOTES" \
-              --target "$GITHUB_SHA" \
+              --verify-tag \
               --latest=false
           fi

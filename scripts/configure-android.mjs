@@ -111,7 +111,6 @@ function configureTheme() {
         <item name="android:statusBarColor">@color/evobot_bg</item>
         <item name="android:navigationBarColor">@color/evobot_bg</item>
         <item name="android:windowBackground">@color/evobot_bg</item>
-        <item name="android:background">@color/evobot_bg</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 

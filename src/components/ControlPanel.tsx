@@ -16,6 +16,8 @@ export interface ControlPanelProps {
   onChangeSpeed: (speed: number) => void;
   onExportBrain: () => void;
   onImportBrainFile: (file: File) => void;
+  /** True while a turbo burst is running; brain import is blocked until it finishes. */
+  isBusy?: boolean;
 }
 
 export function ControlPanel({
@@ -26,6 +28,7 @@ export function ControlPanel({
   onChangeSpeed,
   onExportBrain,
   onImportBrainFile,
+  isBusy = false,
 }: ControlPanelProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -266,8 +269,10 @@ export function ControlPanel({
         <button
           type="button"
           data-testid="btn-import-brain"
+          disabled={isBusy}
+          title={isBusy ? 'Wait for the turbo burst to finish' : undefined}
           onClick={() => fileInputRef.current?.click()}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/90 px-3 py-2 text-xs font-semibold text-emerald-200 transition cursor-pointer"
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/90 px-3 py-2 text-xs font-semibold text-emerald-200 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
         >
           <Upload className="h-3.5 w-3.5" />
           Import Brain

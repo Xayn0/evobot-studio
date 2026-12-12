@@ -61,6 +61,24 @@ export function CompareView({
     return { generation: Math.max(1, champion.generation), genome: champion };
   }, [milestones, champion]);
 
+  // Episodes are keyed on primitives so harmless parent re-renders (fresh object identities for the
+  // same champion/config) never re-record clips or reset playback.
+  const rw = config.rewardWeights;
+  const configKey = [
+    config.task,
+    config.terrain,
+    config.gravity,
+    config.seed,
+    config.episodeSeconds,
+    rw.distance,
+    rw.upright,
+    rw.energyPenalty,
+    rw.cargoStability,
+    curriculumLevel,
+  ].join('|');
+  const milestonesKey = milestones.map((m) => `${m.generation}:${m.genome.id}`).join('|');
+  const championKey = `${champion.id}:${champion.generation}:${champion.fitness}`;
+
   // Pre-record compare episodes cleanly
   const compareEpisodes = useMemo(() => {
     if (mode !== 'compare') return null;
@@ -68,7 +86,14 @@ export function CompareView({
     const baseline = recordEpisode(baselineEntry.genome, config, curriculumLevel, { maxSeconds });
     const latest = recordEpisode(champion, config, curriculumLevel, { maxSeconds });
     return { baseline, latest };
-  }, [mode, baselineEntry, champion, config, curriculumLevel]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    mode,
+    baselineEntry.generation,
+    baselineEntry.genome.id,
+    championKey,
+    configKey,
+  ]);
 
   // Pre-record montage clips across up to 5 milestone checkpoints
   const montageClips = useMemo<MontageClip[]>(() => {
@@ -116,7 +141,8 @@ export function CompareView({
         episode,
       };
     });
-  }, [mode, milestones, champion, generation, config, curriculumLevel]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, milestonesKey, championKey, generation, configKey]);
 
   // Reset scrubbers when mode or episodes change
   useEffect(() => {

@@ -74,6 +74,13 @@ function computeSnapshotBestDistance(snap: TrainerSnapshot): number {
 
 type ViewportMode = 'live' | 'compare' | 'montage';
 
+interface PendingLiveSwarm {
+  champion: Genome;
+  peers: Genome[];
+  config: SimConfig;
+  curriculumLevel: number;
+}
+
 export function App() {
   const [config, setConfig] = useState<SimConfig>(() => ({
     ...DEFAULT_SIM_CONFIG,
@@ -93,6 +100,8 @@ export function App() {
   const [isRecording, setIsRecording] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  /** Bumped whenever a trained preset replaces the run, forcing an immediate live-swarm rebuild. */
+  const [presetLoadSeq, setPresetLoadSeq] = useState(0);
 
   const clientRef = useRef<TrainerClient | null>(null);
   const sfxRef = useRef<RoboticsSfx | null>(null);
@@ -110,6 +119,11 @@ export function App() {
   const sessionSeqRef = useRef<number>(0);
   const busyStepRef = useRef<boolean>(false);
   const toastTimerRef = useRef<number | null>(null);
+  const drawCurrentSceneRef = useRef<(() => void) | null>(null);
+  /** Latest live-training swarm payload, swapped in at the next natural episode boundary. */
+  const pendingLiveSwarmRef = useRef<PendingLiveSwarm | null>(null);
+  const isTrainingLiveRef = useRef(false);
+  const lastStructuralKeyRef = useRef<string>('');
 
   const notify = useCallback((message: string) => {
     setToast(message);
@@ -182,21 +196,20 @@ export function App() {
     milestonePreviewGen,
   ]);
 
-  // Rebuild live 60fps swarm whenever champion, milestone preview, or physics environment changes
   useEffect(() => {
-    if (!snapshot || !displayedChampion) return;
+    drawCurrentSceneRef.current = drawCurrentScene;
+  }, [drawCurrentScene]);
 
-    const peerGenomes =
-      milestonePreviewGen !== null
-        ? []
-        : snapshot.population
-            .filter((g) => g.id !== displayedChampion.id)
-            .slice(0, 12);
+  useEffect(() => {
+    isTrainingLiveRef.current = isTrainingLive;
+  }, [isTrainingLive]);
 
+  /** Builds a fresh live swarm from `payload`, resets playback state and steps Frame 1. */
+  const installSwarm = useCallback((payload: PendingLiveSwarm): LiveSwarmController => {
     const swarm = createLiveSwarm(
-      [displayedChampion, ...peerGenomes],
-      snapshot.config,
-      snapshot.curriculumLevel,
+      [payload.champion, ...payload.peers],
+      payload.config,
+      payload.curriculumLevel,
       12,
     );
     swarmRef.current = swarm;
@@ -210,10 +223,51 @@ export function App() {
     lastGhostFramesRef.current = first.ghostFrames;
     cameraXRef.current = first.championFrame.torsoX + 0.5;
     trailRef.current.push({ x: first.championFrame.torsoX, y: first.championFrame.torsoY });
+    return swarm;
+  }, []);
 
+  // Core arena parameters: when any of these change the swarm is rebuilt immediately, even while
+  // "Train Live" is running (otherwise a new champion waits for the current episode to finish).
+  const structuralKey = [
+    snapshot?.config.task,
+    snapshot?.config.terrain,
+    snapshot?.config.gravity,
+    snapshot?.config.seed,
+    milestonePreviewGen,
+    presetLoadSeq,
+  ].join('|');
+
+  // Rebuild the live 60fps swarm whenever champion, milestone preview, or physics environment changes
+  useEffect(() => {
+    if (!snapshot || !displayedChampion) return;
+
+    const peerGenomes =
+      milestonePreviewGen !== null
+        ? []
+        : snapshot.population
+            .filter((g) => g.id !== displayedChampion.id)
+            .slice(0, 12);
+    const payload: PendingLiveSwarm = {
+      champion: displayedChampion,
+      peers: peerGenomes,
+      config: snapshot.config,
+      curriculumLevel: snapshot.curriculumLevel,
+    };
+
+    // While live-training, a new champion every ~200ms must not restart the robot at t = 0:
+    // park the latest payload and let the playback loop adopt it at the next episode boundary.
+    const structuralChanged = lastStructuralKeyRef.current !== structuralKey;
+    if (isTrainingLiveRef.current && !structuralChanged && swarmRef.current) {
+      pendingLiveSwarmRef.current = payload;
+      return;
+    }
+    lastStructuralKeyRef.current = structuralKey;
+    pendingLiveSwarmRef.current = null;
+
+    const swarm = installSwarm(payload);
     simCanvasRef.current?.renderFrame({
-      frame: first.championFrame,
-      ghostFrames: first.ghostFrames,
+      frame: lastChampionFrameRef.current,
+      ghostFrames: lastGhostFramesRef.current,
       terrain: swarm.getTerrain(),
       trail: trailRef.current,
       pokePulses: pokePulsesRef.current,
@@ -228,17 +282,24 @@ export function App() {
       cameraXRef,
       milestoneBanner: milestonePreviewGen !== null ? `MILESTONE G${milestonePreviewGen}` : null,
     });
-    brainCanvasRef.current?.renderBrain(first.championFrame);
+    brainCanvasRef.current?.renderBrain(lastChampionFrameRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    displayedChampion,
-    milestonePreviewGen,
-    snapshot?.config.task,
-    snapshot?.config.terrain,
-    snapshot?.config.gravity,
-    snapshot?.config.seed,
-    snapshot?.curriculumLevel,
-  ]);
+  }, [displayedChampion, structuralKey, snapshot?.curriculumLevel]);
+
+  // Leaving "Train Live": adopt any parked champion right away instead of waiting for an episode end.
+  useEffect(() => {
+    if (isTrainingLive) return;
+    const pending = pendingLiveSwarmRef.current;
+    if (!pending) return;
+    pendingLiveSwarmRef.current = null;
+    installSwarm(pending);
+    drawCurrentSceneRef.current?.();
+  }, [isTrainingLive, installSwarm]);
+
+  // Compare / Montage re-record clips from the current champion: stop background evolution there.
+  useEffect(() => {
+    if (viewportMode !== 'live') setIsTrainingLive(false);
+  }, [viewportMode]);
 
   // Boot TrainerClient and immediately compute Generation 1 for instant Frame-1 wow factor
   useEffect(() => {
@@ -303,7 +364,7 @@ export function App() {
       const elapsedSec = Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
       lastNow = now;
 
-      const swarm = swarmRef.current;
+      let swarm = swarmRef.current;
       if (swarm && !isPaused) {
         accumulator += elapsedSec * playbackSpeed;
         const maxSubSteps = Math.max(2, Math.ceil(playbackSpeed * 2));
@@ -333,13 +394,20 @@ export function App() {
 
           const episodeLimit = swarm.getConfig().episodeSeconds;
           if (res.done || res.time >= episodeLimit || deadTimerRef.current >= 0.85) {
-            swarm.reset();
-            trailRef.current = [];
-            deadTimerRef.current = 0;
-            const fresh = swarm.step(FRAME_DT);
-            lastChampionFrameRef.current = fresh.championFrame;
-            lastGhostFramesRef.current = fresh.ghostFrames;
-            cameraXRef.current = fresh.championFrame.torsoX + 0.5;
+            const pending = pendingLiveSwarmRef.current;
+            if (pending) {
+              // Natural loop boundary: adopt the newest live-trained champion without a visible reset.
+              pendingLiveSwarmRef.current = null;
+              swarm = installSwarm(pending);
+            } else {
+              swarm.reset();
+              trailRef.current = [];
+              deadTimerRef.current = 0;
+              const fresh = swarm.step(FRAME_DT);
+              lastChampionFrameRef.current = fresh.championFrame;
+              lastGhostFramesRef.current = fresh.ghostFrames;
+              cameraXRef.current = fresh.championFrame.torsoX + 0.5;
+            }
           }
 
           accumulator -= FRAME_DT;
@@ -354,13 +422,13 @@ export function App() {
         );
       }
 
-      drawCurrentScene();
+      drawCurrentSceneRef.current?.();
       rafId = requestAnimationFrame(loop);
     };
 
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [isPaused, playbackSpeed, viewportMode, drawCurrentScene]);
+  }, [isPaused, playbackSpeed, viewportMode, installSwarm]);
 
   // Continuous background "Train Live" evolution loop
   useEffect(() => {
@@ -500,26 +568,34 @@ export function App() {
     busyStepRef.current = true;
 
     try {
-      const nextSnapshot = await client.stepGenerations(total, (completed, totalSteps) => {
-        if (sessionSeqRef.current === seq) {
-          setBurstProgress({ completed, total: totalSteps });
-        }
-      });
-      if (sessionSeqRef.current === seq) {
-        setSnapshot(nextSnapshot);
-        lastRecordDistanceRef.current = computeSnapshotBestDistance(nextSnapshot);
+      // One generation per request so a newer session (task switch, preset, reset, brain import)
+      // supersedes the burst within a single generation instead of after all ten.
+      let last: TrainerSnapshot | null = null;
+      for (let i = 0; i < total; i++) {
+        if (sessionSeqRef.current !== seq) return;
+        const stepSnap = await client.stepGenerations(1);
+        if (sessionSeqRef.current !== seq) return;
+        last = stepSnap;
+        setSnapshot(stepSnap);
+        setBurstProgress({ completed: i + 1, total });
+      }
+      if (last) {
+        lastRecordDistanceRef.current = computeSnapshotBestDistance(last);
         sfxRef.current?.playTurboComplete();
         notify(
-          `Turbo Burst complete · Gen ${nextSnapshot.generation} (${(
-            nextSnapshot.latestStats?.bestDistance ?? nextSnapshot.champion.distance
+          `Turbo Burst complete · Gen ${last.generation} (${(
+            last.latestStats?.bestDistance ?? last.champion.distance
           ).toFixed(2)}m)`,
         );
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Turbo burst failed');
-    } finally {
-      busyStepRef.current = false;
       if (sessionSeqRef.current === seq) {
+        notify(err instanceof Error ? err.message : 'Turbo burst failed');
+      }
+    } finally {
+      // A superseding session owns busyStepRef and burstProgress from here on.
+      if (sessionSeqRef.current === seq) {
+        busyStepRef.current = false;
         setBurstProgress(null);
       }
     }
@@ -553,6 +629,7 @@ export function App() {
       const loaded = await client.loadPreset(preset);
       if (sessionSeqRef.current === seq) {
         setConfig(loaded.config);
+        setPresetLoadSeq((n) => n + 1);
         setSnapshot(loaded);
         lastRecordDistanceRef.current = computeSnapshotBestDistance(loaded);
         sfxRef.current?.playPresetLoaded();
@@ -612,10 +689,11 @@ export function App() {
       notify('No trained brain available to export yet.');
       return;
     }
+    // A milestone genome carries its own generation/score; never describe it with latest-run stats.
     const json = exportBrainJson(
       displayedChampion,
       snapshot.config,
-      snapshot.latestStats ?? undefined,
+      milestonePreviewGen !== null ? undefined : (snapshot.latestStats ?? undefined),
     );
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -642,6 +720,7 @@ export function App() {
       if (!client) return;
 
       setIsTrainingLive(false);
+      setBurstProgress(null);
       setMilestonePreviewGen(null);
       setViewportMode('live');
 
@@ -798,8 +877,10 @@ export function App() {
               <button
                 type="button"
                 aria-pressed={isTrainingLive}
+                disabled={viewportMode !== 'live'}
+                title={viewportMode !== 'live' ? 'Return to the live arena to train live' : undefined}
                 onClick={() => setIsTrainingLive((live) => !live)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer border ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed border ${
                   isTrainingLive
                     ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200 shadow-[0_0_16px_rgba(52,211,153,0.22)]'
                     : 'bg-slate-900/90 border-slate-700 text-slate-200 hover:border-emerald-400/50'
@@ -851,10 +932,12 @@ export function App() {
                 type="button"
                 data-testid="btn-compare-mode"
                 aria-pressed={viewportMode === 'compare'}
+                disabled={isRecording}
+                title={isRecording ? 'Stop recording before switching view' : undefined}
                 onClick={() =>
                   setViewportMode((m) => (m === 'compare' ? 'live' : 'compare'))
                 }
-                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer border ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed border ${
                   viewportMode === 'compare'
                     ? 'bg-cyan-500/25 border-cyan-400/60 text-cyan-200'
                     : 'bg-slate-900/85 border-slate-700/80 text-slate-300 hover:text-white'
@@ -868,10 +951,12 @@ export function App() {
                 type="button"
                 data-testid="btn-montage-mode"
                 aria-pressed={viewportMode === 'montage'}
+                disabled={isRecording}
+                title={isRecording ? 'Stop recording before switching view' : undefined}
                 onClick={() =>
                   setViewportMode((m) => (m === 'montage' ? 'live' : 'montage'))
                 }
-                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer border ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed border ${
                   viewportMode === 'montage'
                     ? 'bg-amber-500/25 border-amber-400/60 text-amber-200'
                     : 'bg-slate-900/85 border-slate-700/80 text-slate-300 hover:text-white'
@@ -930,6 +1015,7 @@ export function App() {
             isRecording={isRecording}
             onRecordingChange={setIsRecording}
             onNotify={notify}
+            isLiveViewport={viewportMode === 'live'}
           />
 
           {/* Live Evolution Telemetry Chart + Clickable Milestones */}
@@ -964,6 +1050,7 @@ export function App() {
             onChangeSpeed={setPlaybackSpeed}
             onExportBrain={handleExportBrain}
             onImportBrainFile={(file) => void handleImportBrainFile(file)}
+            isBusy={burstProgress !== null}
           />
         </aside>
       </main>

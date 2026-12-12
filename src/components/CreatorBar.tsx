@@ -19,6 +19,8 @@ export interface CreatorBarProps {
   isRecording: boolean;
   onRecordingChange: (recording: boolean) => void;
   onNotify: (message: string) => void;
+  /** False while Compare/Montage replaces the live arena canvas; an active recording is stopped. */
+  isLiveViewport?: boolean;
 }
 
 const ASPECT_OPTIONS: Array<{
@@ -60,6 +62,7 @@ export function CreatorBar({
   isRecording,
   onRecordingChange,
   onNotify,
+  isLiveViewport = true,
 }: CreatorBarProps) {
   const [expanded, setExpanded] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -88,6 +91,23 @@ export function CreatorBar({
       }
     };
   }, []);
+
+  // The recorded canvas is unmounted outside the live viewport, so finish the clip instead of
+  // silently capturing a frozen frame.
+  useEffect(() => {
+    if (isLiveViewport || !isRecording) return;
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop();
+      } catch {
+        onRecordingChange(false);
+      }
+    } else {
+      onRecordingChange(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLiveViewport, isRecording]);
 
   const stopRecording = () => {
     const recorder = recorderRef.current;
