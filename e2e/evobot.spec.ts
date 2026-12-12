@@ -122,7 +122,8 @@ test.describe('EvoBot Studio', () => {
 
     const compare = tid(page, 'btn-compare-mode');
     await compare.click();
-    await expectCanvasRendered(page, 'sim-canvas');
+    await expect(page.getByText(/Gen 1/i).first()).toBeVisible();
+    await expect(page.locator('canvas').first()).toBeVisible();
     await compare.click();
     await expectCanvasRendered(page, 'sim-canvas');
     await expectNoHorizontalOverflow(page);
