@@ -7,7 +7,7 @@ import {
   type Genome,
   type SimConfig,
 } from '../types/sim';
-import { drawRobotScene } from './SimCanvas';
+import { drawRobotScene } from '../render/scene';
 
 export interface CompareViewProps {
   mode: 'compare' | 'montage';

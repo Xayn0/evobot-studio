@@ -44,13 +44,9 @@ import { BrainCanvas, type BrainCanvasHandle } from './components/BrainCanvas';
 import { CompareView } from './components/CompareView';
 import { ControlPanel } from './components/ControlPanel';
 import { CreatorBar } from './components/CreatorBar';
-import {
-  SimCanvas,
-  createPokeSparks,
-  type PokePulse,
-  type SimCanvasHandle,
-  type StoryBannerOverlay,
-} from './components/SimCanvas';
+import { SimCanvas, type SimCanvasHandle } from './components/SimCanvas';
+import { createPokeSparks } from './render/effects';
+import type { PokePulse, StoryBannerOverlay } from './render/types';
 import { TelemetryChart } from './components/TelemetryChart';
 
 const DEFAULT_CREATOR_CONFIG: CreatorStudioConfig = {

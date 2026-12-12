@@ -20,13 +20,9 @@ import {
   type RobotFrame,
   type SimConfig,
 } from '../types/sim';
-import {
-  createPokeSparks,
-  drawRobotScene,
-  type PokePulse,
-  type RaceRenderEntry,
-  type RobotColorTheme,
-} from './SimCanvas';
+import { createPokeSparks } from '../render/effects';
+import { drawRobotScene } from '../render/scene';
+import type { PokePulse, RaceRenderEntry, RobotColorTheme } from '../render/types';
 
 export interface AlgoRaceViewProps {
   config: SimConfig;
