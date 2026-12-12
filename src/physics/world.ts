@@ -25,6 +25,11 @@ export interface PhysicsWorld {
   torsoIndex: number;
   /** Warm-start cache: contact key → [normalImpulse, tangentImpulse]. */
   contactCache: Map<number, [number, number]>;
+  /**
+   * Re-apply last substep's accumulated impulses before iterating (default `true`).
+   * Turning it off is only useful to demonstrate how much warm starting helps convergence.
+   */
+  warmStarting: boolean;
   /** Count of substeps rolled back by the NaN guard (diagnostics). */
   recoveries: number;
 }
@@ -44,6 +49,7 @@ export function createWorld(terrain: TerrainProfile, gravity: number): PhysicsWo
     groundForces: [],
     torsoIndex: 0,
     contactCache: new Map(),
+    warmStarting: true,
     recoveries: 0,
   };
 }

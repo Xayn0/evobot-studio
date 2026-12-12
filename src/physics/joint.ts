@@ -174,6 +174,15 @@ export function limitBias(C: number, h: number): number {
   return C > 0 ? C / h : Math.max((LIMIT_BAUMGARTE * C) / h, -MAX_CORRECTION_SPEED * 4);
 }
 
+/** Forgets the joint's accumulated impulses (cold start). */
+export function resetJointImpulses(j: RevoluteJoint): void {
+  j.impulseX = 0;
+  j.impulseY = 0;
+  j.motorImpulse = 0;
+  j.lowerImpulse = 0;
+  j.upperImpulse = 0;
+}
+
 /** Re-applies last substep's accumulated joint impulses (warm starting). */
 export function warmStartJoint(world: PhysicsWorld, j: RevoluteJoint, jc: JointSolverCache): void {
   const A = world.bodies[j.bodyA];

@@ -10,7 +10,14 @@ import {
   TOUCH_DISTANCE,
 } from './constants';
 import { prepareContact, solveContact, warmStartContact, type Contact } from './contact';
-import { jointAngle, prepareJoint, projectJointPositions, solveJoint, warmStartJoint } from './joint';
+import {
+  jointAngle,
+  prepareJoint,
+  projectJointPositions,
+  resetJointImpulses,
+  solveJoint,
+  warmStartJoint,
+} from './joint';
 import { clamp, finite, wrapAngle } from './math';
 import type { PhysicsWorld } from './world';
 
@@ -51,6 +58,13 @@ function substep(world: PhysicsWorld, h: number, recordForces: boolean): void {
 
   // 3. Prepare + warm start.
   const jointCaches = world.joints.map((j) => prepareJoint(world, j, h));
+  if (!world.warmStarting) {
+    for (const j of world.joints) resetJointImpulses(j);
+    for (const c of contacts) {
+      c.accN = 0;
+      c.accT = 0;
+    }
+  }
   world.joints.forEach((j, i) => warmStartJoint(world, j, jointCaches[i]));
   for (const c of contacts) warmStartContact(world, c);
 
@@ -82,13 +96,7 @@ function substep(world: PhysicsWorld, h: number, recordForces: boolean): void {
       b.vy = 0;
       b.omega = 0;
     });
-    for (const j of world.joints) {
-      j.impulseX = 0;
-      j.impulseY = 0;
-      j.motorImpulse = 0;
-      j.lowerImpulse = 0;
-      j.upperImpulse = 0;
-    }
+    for (const j of world.joints) resetJointImpulses(j);
     world.contactCache.clear();
     world.recoveries += 1;
     return;
