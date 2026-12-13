@@ -221,9 +221,9 @@ export const SimCanvas = forwardRef<SimCanvasHandle, SimCanvasProps>(function Si
 
   const aspectBadgeLabel: Record<CreatorAspect, string> = {
     studio: 'LIVE ARENA',
-    'reels-9-16': '9:16 REELS / SHORTS',
-    'youtube-16-9': '16:9 YOUTUBE HD',
-    'square-1-1': '1:1 LINKEDIN SQUARE',
+    'reels-9-16': '9:16 FRAME',
+    'youtube-16-9': '16:9 FRAME',
+    'square-1-1': '1:1 FRAME',
   };
 
   return (
@@ -241,7 +241,7 @@ export const SimCanvas = forwardRef<SimCanvasHandle, SimCanvasProps>(function Si
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerCancel}
           className="block w-full h-full cursor-crosshair touch-none select-none"
-          aria-label="EvoBot Studio 2D Articulated Robotics Physics Canvas"
+          aria-label="2D physics arena: drag to push the robot, tap to poke it"
         />
 
         {/* Subtle interactive UI badges (outside burned-in canvas recording) */}

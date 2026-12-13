@@ -1,7 +1,7 @@
 {
-  "name": "EvoBot Studio — Neural Robotics Visualizer",
+  "name": "EvoBot Studio — 2D physics + neuroevolution",
   "short_name": "EvoBot Studio",
-  "description": "Real-time 2D articulated robotics physics & live neural network neuroevolution studio.",
+  "description": "Hand-written 2D rigid-body physics engine and neuroevolution that teaches simulated robots to walk.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

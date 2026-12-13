@@ -103,7 +103,7 @@ export function ArenaToolbar({
           data-testid="btn-evolution-story"
           aria-pressed={storyModeActive}
           onClick={onToggleStory}
-          title="Auto-play 4-stage Fall → Learn → Sprint evolution showcase reel"
+          title="Replay four stored genomes of one training run: untrained, two milestones, champion"
           className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer border ${
             storyModeActive
               ? 'bg-gradient-to-r from-cyan-500/35 to-emerald-500/35 border-cyan-300/75 text-white shadow-[0_0_18px_rgba(34,211,238,0.28)]'

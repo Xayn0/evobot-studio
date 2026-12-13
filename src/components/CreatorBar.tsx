@@ -30,8 +30,8 @@ const ASPECT_OPTIONS: Array<{
   testId: string;
 }> = [
   { id: 'studio', label: 'Studio', short: 'Studio', testId: 'aspect-btn-studio' },
-  { id: 'reels-9-16', label: '9:16 Reels', short: '9:16', testId: 'aspect-btn-reels-9-16' },
-  { id: 'youtube-16-9', label: '16:9 YT', short: '16:9', testId: 'aspect-btn-youtube-16-9' },
+  { id: 'reels-9-16', label: '9:16', short: '9:16', testId: 'aspect-btn-reels-9-16' },
+  { id: 'youtube-16-9', label: '16:9', short: '16:9', testId: 'aspect-btn-youtube-16-9' },
   { id: 'square-1-1', label: '1:1 Square', short: '1:1', testId: 'aspect-btn-square-1-1' },
 ];
 
@@ -269,7 +269,7 @@ export function CreatorBar({
   return (
     <div className="evo-glass-subtle rounded-xl p-2 flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {/* Creator Studio Drawer Toggle */}
+        {/* Capture options drawer toggle */}
         <button
           type="button"
           data-testid="btn-creator-studio"
@@ -282,7 +282,7 @@ export function CreatorBar({
           }`}
         >
           <Camera className="h-3.5 w-3.5 text-cyan-300" />
-          <span>Creator Studio</span>
+          <span>Capture</span>
           {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
         </button>
 
@@ -378,7 +378,7 @@ export function CreatorBar({
         </div>
       </div>
 
-      {/* Expandable Creator Studio Overlay Controls */}
+      {/* Expandable overlay controls */}
       {expanded && (
         <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
