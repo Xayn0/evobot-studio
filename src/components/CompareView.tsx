@@ -7,6 +7,7 @@ import {
   type Genome,
   type SimConfig,
 } from '../types/sim';
+import { useKeyedValue } from '../hooks/useKeyedValue';
 import { drawRobotScene } from '../render/scene';
 
 export interface CompareViewProps {
@@ -56,11 +57,6 @@ export function CompareView({
   const camChampRef = useRef(0);
   const camMontageRef = useRef(0);
 
-  const baselineEntry = useMemo(() => {
-    if (milestones.length > 0) return milestones[0];
-    return { generation: Math.max(1, champion.generation), genome: champion };
-  }, [milestones, champion]);
-
   // Episodes are keyed on primitives so harmless parent re-renders (fresh object identities for the
   // same champion/config) never re-record clips or reset playback.
   const rw = config.rewardWeights;
@@ -78,22 +74,23 @@ export function CompareView({
   ].join('|');
   const milestonesKey = milestones.map((m) => `${m.generation}:${m.genome.id}`).join('|');
   const championKey = `${champion.id}:${champion.generation}:${champion.fitness}`;
+  const stableConfig = useKeyedValue(config, configKey);
+  const stableMilestones = useKeyedValue(milestones, milestonesKey);
+  const stableChampion = useKeyedValue(champion, championKey);
+
+  const baselineEntry = useMemo(() => {
+    if (stableMilestones.length > 0) return stableMilestones[0];
+    return { generation: Math.max(1, stableChampion.generation), genome: stableChampion };
+  }, [stableMilestones, stableChampion]);
 
   // Pre-record compare episodes cleanly
   const compareEpisodes = useMemo(() => {
     if (mode !== 'compare') return null;
-    const maxSeconds = Math.min(config.episodeSeconds, 7.5);
-    const baseline = recordEpisode(baselineEntry.genome, config, curriculumLevel, { maxSeconds });
-    const latest = recordEpisode(champion, config, curriculumLevel, { maxSeconds });
+    const maxSeconds = Math.min(stableConfig.episodeSeconds, 7.5);
+    const baseline = recordEpisode(baselineEntry.genome, stableConfig, curriculumLevel, { maxSeconds });
+    const latest = recordEpisode(stableChampion, stableConfig, curriculumLevel, { maxSeconds });
     return { baseline, latest };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    mode,
-    baselineEntry.generation,
-    baselineEntry.genome.id,
-    championKey,
-    configKey,
-  ]);
+  }, [mode, baselineEntry, stableChampion, stableConfig, curriculumLevel]);
 
   // Pre-record montage clips across up to 5 milestone checkpoints
   const montageClips = useMemo<MontageClip[]>(() => {
@@ -101,7 +98,7 @@ export function CompareView({
     const entries: Array<{ generation: number; genome: Genome }> = [];
     const seen = new Set<number>();
 
-    const sorted = [...milestones].sort((a, b) => a.generation - b.generation);
+    const sorted = [...stableMilestones].sort((a, b) => a.generation - b.generation);
     if (sorted.length <= 4) {
       for (const m of sorted) {
         entries.push(m);
@@ -123,15 +120,15 @@ export function CompareView({
     }
 
     if (!seen.has(generation)) {
-      entries.push({ generation, genome: champion });
+      entries.push({ generation, genome: stableChampion });
     }
     if (entries.length === 0) {
-      entries.push({ generation: Math.max(1, generation), genome: champion });
+      entries.push({ generation: Math.max(1, generation), genome: stableChampion });
     }
 
-    const clipSeconds = Math.min(config.episodeSeconds, 4.0);
+    const clipSeconds = Math.min(stableConfig.episodeSeconds, 4.0);
     return entries.map((entry, idx) => {
-      const episode = recordEpisode(entry.genome, config, curriculumLevel, {
+      const episode = recordEpisode(entry.genome, stableConfig, curriculumLevel, {
         maxSeconds: clipSeconds,
       });
       return {
@@ -141,8 +138,7 @@ export function CompareView({
         episode,
       };
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, milestonesKey, championKey, generation, configKey]);
+  }, [mode, stableMilestones, stableChampion, generation, stableConfig, curriculumLevel]);
 
   // Reset scrubbers when mode or episodes change
   useEffect(() => {

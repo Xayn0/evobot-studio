@@ -106,8 +106,7 @@ export function CreatorBar({
     } else {
       onRecordingChange(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLiveViewport, isRecording]);
+  }, [isLiveViewport, isRecording, onRecordingChange]);
 
   const stopRecording = () => {
     const recorder = recorderRef.current;
