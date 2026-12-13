@@ -462,9 +462,9 @@ describe('loadPreset & baked TRAINED_PRESETS', () => {
 
 describe('brain serialization', () => {
   it('round-trips exact weights and metadata', () => {
-    const { trainer, stats } = runGenerations('es', 3);
+    const { trainer } = runGenerations('es', 3);
     const champion = trainer.getChampion();
-    const json = exportBrainJson(champion, trainer.getConfig(), stats[2]);
+    const json = exportBrainJson(champion, trainer.getConfig());
     const imported = importBrainJson(json);
     expect(imported).not.toBeNull();
     expect(imported!.genome.weights).toEqual(champion.weights);
@@ -484,7 +484,7 @@ describe('brain serialization', () => {
     const latest = stats[stats.length - 1];
     expect(latest.generation).toBe(40);
 
-    const file = JSON.parse(exportBrainJson(gen5, trainer.getConfig(), latest)) as Record<string, unknown>;
+    const file = JSON.parse(exportBrainJson(gen5, trainer.getConfig())) as Record<string, unknown>;
     expect(file.generation).toBe(5);
     expect(file.fitness).toBe(gen5.fitness);
     expect(file.distance).toBe(gen5.distance);

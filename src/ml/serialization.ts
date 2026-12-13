@@ -2,7 +2,6 @@ import { TASK_METADATA } from '../types/sim';
 import type {
   AlgorithmId,
   Genome,
-  GenerationStats,
   RobotTaskId,
   RewardWeights,
   SimConfig,
@@ -50,10 +49,10 @@ function inferTask(layerSizes: number[], fallback: RobotTaskId): RobotTaskId {
 }
 
 /**
- * The genome's own generation/fitness/distance are authoritative; `_stats` is accepted only for
- * call-site compatibility (run-level stats must never overwrite a milestone genome's metadata).
+ * Serialises a genome with its own generation/fitness/distance. Run-level statistics are deliberately
+ * not part of the file, so an exported milestone genome keeps its own metadata.
  */
-export function exportBrainJson(genome: Genome, config: SimConfig, _stats?: GenerationStats): string {
+export function exportBrainJson(genome: Genome, config: SimConfig): string {
   const file: SerializedBrainFile = {
     format: BRAIN_FORMAT,
     task: inferTask(genome.layerSizes, config.task),
