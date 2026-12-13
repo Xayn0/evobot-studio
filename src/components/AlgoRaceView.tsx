@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Flag, Hand, Pause, Play, RotateCcw, Trophy, X } from 'lucide-react';
 import {
   ALGO_PRESETS,
@@ -20,13 +20,10 @@ import {
   type RobotFrame,
   type SimConfig,
 } from '../types/sim';
-import {
-  createPokeSparks,
-  drawRobotScene,
-  type PokePulse,
-  type RaceRenderEntry,
-  type RobotColorTheme,
-} from './SimCanvas';
+import { useKeyedValue } from '../hooks/useKeyedValue';
+import { createPokeSparks } from '../render/effects';
+import { drawRobotScene } from '../render/scene';
+import type { PokePulse, RaceRenderEntry, RobotColorTheme } from '../render/types';
 
 export interface AlgoRaceViewProps {
   config: SimConfig;
@@ -114,21 +111,21 @@ export function AlgoRaceView({
   const shakeRef = useRef({ vx: 0, vy: 0, x: 0, y: 0 });
   const simTimeRef = useRef(0);
 
-  const raceConfigKey = useMemo(
-    () => [config.task, config.terrain, config.gravity, config.seed, raceTick].join('|'),
-    [config.task, config.terrain, config.gravity, config.seed, raceTick],
-  );
+  // The race only restarts when the arena itself changes (or on an explicit restart), not when the
+  // parent hands over a fresh copy of the same config.
+  const raceConfig = useKeyedValue(config, [config.task, config.terrain, config.gravity, config.seed].join('|'));
 
-  // Build 3 live independent physics environments on the exact same terrain & gravity
+  // Build 3 live independent physics environments on the exact same terrain & gravity.
+  // `raceTick` is bumped by the restart button to rebuild the same race.
   useEffect(() => {
-    const taskPresets = ALGO_PRESETS[config.task];
+    const taskPresets = ALGO_PRESETS[raceConfig.task];
     const racers: RacerRuntime[] = ALGO_RACE_ORDER.map((id) => {
       const genome = taskPresets[id];
       const env = createRobotEnvironment(
         {
-          ...config,
+          ...raceConfig,
           algorithm: id,
-          episodeSeconds: Math.max(config.episodeSeconds, 12),
+          episodeSeconds: Math.max(raceConfig.episodeSeconds, 12),
         },
         1,
       );
@@ -166,8 +163,7 @@ export function AlgoRaceView({
         rank: i + 1,
       })),
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [raceConfigKey]);
+  }, [raceConfig, raceTick]);
 
   // 60/120fps interpolated multi-robot live physics loop
   useEffect(() => {

@@ -2,22 +2,20 @@ import { TASK_METADATA } from '../types/sim';
 import type { RobotFrame, RobotTaskId, SimConfig } from '../types/sim';
 import { createTerrain } from './terrain';
 import type { TerrainProfile } from './terrain';
+import { worldToLocal, type Fixture, type RigidBody } from './body';
+import { FRAME_DT } from './constants';
+import { setJointActions, type JointDef } from './joint';
+import { clamp, finite, wrapAngle, type Vec2 } from './math';
+import { stepWorld } from './solver';
 import {
-  FRAME_DT,
   addBody,
   addJoint,
   applyPoke as applyWorldPoke,
-  clamp,
   createWorld,
-  finite,
   getBodyStates,
   getJointStates,
-  setJointActions,
-  stepWorld,
-  worldToLocal,
-  wrapAngle,
+  type PhysicsWorld,
 } from './world';
-import type { Fixture, JointDef, PhysicsWorld, RigidBody, Vec2 } from './world';
 
 export interface RobotEnvironment {
   reset(): number[];
